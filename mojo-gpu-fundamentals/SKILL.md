@@ -30,7 +30,7 @@ Mojo GPU programming has **no CUDA syntax**. No `__global__`, `__device__`,
 | `cudaMemcpy(dst, src, ...)`             | `ctx.enqueue_copy(dst_buf, src_buf)` or `ctx.enqueue_copy(dst_buf=..., src_buf=...)` |
 | `cudaDeviceSynchronize()`               | `ctx.synchronize()`                                                                  |
 | `__syncthreads()`                       | `barrier()` from `max.gpu` or `max.gpu.sync`                                         |
-| `__shared__ float s[N]`                 | `stack_allocation[dtype, address_space=AddressSpace.SHARED](layout)`                 |
+| `__shared__ float s[N]`                 | `stack_allocation[dtype, address_space=AddressSpace.shared](layout)`                 |
 | `threadIdx.x`                           | `thread_idx.x`                                                                       |
 | `blockIdx.x * blockDim.x + threadIdx.x` | `global_idx.x` (convenience, returns `Int`)                                          |
 | `__shfl_down_sync(mask, val, d)`        | `warp.shuffle_down(val, d)` / `warp.sum` / `warp.max` / `warp.min` / `warp.reduce`   |
@@ -271,7 +271,7 @@ from layout import stack_allocation   # TileTensor-based shared alloc
 from max.gpu.memory import AddressSpace
 
 var tile_shared = stack_allocation[DType.float32,
-    address_space=AddressSpace.SHARED](row_major[TILE_M, TILE_K]())
+    address_space=AddressSpace.shared](row_major[TILE_M, TILE_K]())
 
 # Chain .fill() to zero-initialize (returns the tensor)
 var regs = stack_allocation[DType.float32](row_major[TM, TN]()).fill(0)
@@ -285,7 +285,7 @@ from std.memory import stack_allocation
 var sums = stack_allocation[
     512,
     Scalar[DType.int32],
-    address_space=AddressSpace.SHARED,
+    address_space=AddressSpace.shared,
 ]()
 ```
 
@@ -489,9 +489,9 @@ def matmul_kernel[
     var col = block_idx.x * TILE + tx
 
     var sa = stack_allocation[dtype,
-        address_space=AddressSpace.SHARED](row_major[TILE, TILE]())
+        address_space=AddressSpace.shared](row_major[TILE, TILE]())
     var sb = stack_allocation[dtype,
-        address_space=AddressSpace.SHARED](row_major[TILE, TILE]())
+        address_space=AddressSpace.shared](row_major[TILE, TILE]())
 
     var acc: C.ElementType = 0.0
     comptime for k_tile in range(0, K, TILE):
@@ -550,7 +550,7 @@ def block_reduce(
     input: ImmPointer[Int32, ImmUntrackedOrigin],
 ):
     var sums = stack_allocation[TPB, Scalar[DType.int32],
-        address_space=AddressSpace.SHARED]()
+        address_space=AddressSpace.shared]()
     var tid = thread_idx.x
     sums[unsafe_offset=tid] = input[
         unsafe_offset=block_idx.x * block_dim.x + tid

@@ -519,7 +519,7 @@ var v = SIMD[.float32, 4](1.0, 2.0, 3.0, 4.0)     # not SIMD[DType.float32, 4]
 comptime if dtype == .bfloat16: ...                # `__eq__` arg supplies context
 v.cast[.float32]()
 ctx.enqueue_create_buffer[.int32](num_rows)
-unsafe_stack_allocation[1, Int32, address_space=.SHARED]()
+unsafe_stack_allocation[1, Int32, address_space=.shared]()
 
 def f[dtype: DType = .float32](x: TileTensor[.bfloat16, L, _]): ...
 ```
