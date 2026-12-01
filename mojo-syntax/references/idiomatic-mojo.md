@@ -179,7 +179,7 @@ overriding `mut=False`.
 
 An argument's origin is `_` unless something forces a concrete one. `_`
 infers the caller's origin, so lifetimes and exclusivity stay checked.
-Never write `MutAnyOrigin`, `ImmutAnyOrigin`, or their `UnsafeAnyOrigin`
+Never write `MutAnyOrigin`, `ImmAnyOrigin`, or their `UnsafeAnyOrigin`
 spellings in new code, and never add `.as_unsafe_any_origin()` at a call
 site to satisfy one; fix the signature instead. Inputs that are never
 written take immutable origins so the signature shows which arguments are

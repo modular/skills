@@ -395,7 +395,7 @@ Key types: `Origin`, `MutOrigin`, `ImmOrigin`, `MutUntrackedOrigin`,
 value's origin.
 
 **Never write `AnyOrigin` or `UnsafeAnyOrigin`** in any spelling
-(`MutAnyOrigin`, `ImmutAnyOrigin`, `MutUnsafeAnyOrigin`, ...), and never call
+(`MutAnyOrigin`, `ImmAnyOrigin`, `MutUnsafeAnyOrigin`, ...), and never call
 `.as_unsafe_any_origin()`. They are an unsafe escape hatch slated for removal:
 they turn off exclusivity checking and keep every value in scope alive. Leave
 an argument's origin unbound with `_`, which infers the caller's origin:
