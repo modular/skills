@@ -346,8 +346,8 @@ match x:
     case {x=0, y=0}:             # subject-typed fields by name
     case == {1, offset=2}:       # compare against an initializer-list value
     case (0, var x) | (var x, 1):# or-pattern: same names bound on every
-    case .Some(0):               #   alternative (payload-less cases bind none)
-    case .Some(ref v):           # ref into a mutable payload writes back
+    case .some(0):               #   alternative (payload-less cases bind none)
+    case .some(ref v):           # ref into a mutable payload writes back
     case var y:                  # owned, mutable: an unguarded binding moves
                                  #   an rvalue subject, else copies; bare name
                                  #   is imm
@@ -365,14 +365,14 @@ where the grammar requires it. Compiler-verified matrix:
 | `case 1:` / `case "a":` / `case True:` | yes | `== 1:` **warns "redundant"** |
 | `case -1:` / `case -0.5:` (negative literal) | yes | `== -1:` **warns "redundant"** |
 | `case {1, 2}:` (initializer list)      | no — error      | name the subject fields, such as `case {x=1, y=2}:` |
-| `case .Some(0):` / `case DType.int32:` / `case _Ops.BARRIER.value:` | yes | enum tags and any dotted path compare; no `==` |
+| `case .some(0):` / `case DType.int32:` / `case _Ops.BARRIER.value:` | yes | enum tags and any dotted path compare; no `==` |
 | `case LOAD_DRAM:` (bare name)          | **binds**       | even a comptime alias — silently shadows, later arms warn unreachable; write `case == LOAD_DRAM:` |
 | `case e + 1:` / `case a[i]:` / calls  | no — error      | write `case == (e + 1):` |
 | `case == None:`                       | —               | `None` isn't a plain literal; `==` required |
 
 The rule: **a dotted path or enum case compares; a bare name binds; everything
-else needs `==`.** It recurses into payloads (`.Some(expected)` binds;
-`.Some(== expected)` compares).
+else needs `==`.** It recurses into payloads (`.some(expected)` binds;
+`.some(== expected)` compares).
 
 ```mojo
 # WRONG: binds x to a new name W; doesn't compare
@@ -499,8 +499,8 @@ The coverage model (what counts as "covered"):
 |----------------------------------------------|-------------------|
 | `case _` or bare binding                     | irrefutable — closes the whole space |
 | `case X if cond:` (any guard)                | never counts toward coverage |
-| `case .Some(0):`                             | doesn't cover `Some` (payload refined) |
-| `case .Some(_):`                             | covers `Some` |
+| `case .some(0):`                             | doesn't cover `some` (payload refined) |
+| `case .some(_):`                             | covers `some` |
 | `case (True, True):` on `Bool × Bool`        | covers the one combination; `(False, False)` next to it still leaves two cells open — coverage is per-combination, not per-field |
 | open enum (`_enum_is_exhaustive = False`)     | known cases never close the set; `case _` stays reachable |
 | `Int`/`String` literals                      | duplicates warn, but no exhaustivity requirement |
@@ -523,18 +523,18 @@ code. Pick by shape, in order:
   a branch when computing it is expensive or raises.
 - **The empty case leaves the scope** (`return`, `raise`, `continue`,
   `break`, `abort()`) and the rest of the block uses the payload →
-  `guard case .Some(x) = opt else: <exit>`. The binding stays in scope
+  `guard case .some(x) = opt else: <exit>`. The binding stays in scope
   after the statement, so the normal path stays at the outer indentation.
-  Prefer it over a `match` whose `.None` arm only exits, over
+  Prefer it over a `match` whose `.none` arm only exits, over
   `if case ... else: <exit>`, and over `if not opt: <exit>` followed by
   `.value()`.
 - **Branch on presence** (use the payload only when it exists, then carry on
-  either way) → `if case .Some(x) = opt:`. The pattern is the guard AND the
+  either way) → `if case .some(x) = opt:`. The pattern is the guard AND the
   binding.
 - **Dispatch on the payload's shape** (multiple cases, or both sides do work
-  and continue) → `match opt: case .Some(x): ... case .None: ...`.
+  and continue) → `match opt: case .some(x): ... case .none: ...`.
 - **Presence guaranteed by construction** (absence is a caller bug) →
-  `guard case .Some(x) = opt else: abort("<why it can't be empty>")`, so
+  `guard case .some(x) = opt else: abort("<why it can't be empty>")`, so
   the invariant is named where it's relied on.
 
 ```mojo
@@ -561,27 +561,27 @@ if not stored or Int(stored.value()) != Int(record):
     raise Error("missing")
 
 # CORRECT: the pattern IS the guard; the payload binds inline
-if case .Some(w) = sink_weight:
+if case .some(w) = sink_weight:
     sink_logit = w
 
 match get_global_or_null(key):         # absent OR mismatched still raises
-    case .Some(s) if Int(s) == Int(record):
+    case .some(s) if Int(s) == Int(record):
         use(s)
     case _:
         raise Error("missing")
 
-while case .Some(item) = get_next():   # consume while it yields
+while case .some(item) = get_next():   # consume while it yields
     process(item)
 ```
 
 For the early-exit shape, `guard case` keeps the normal path flat:
 
 ```mojo
-# WRONG: the rest of the function nests under .Some
+# WRONG: the rest of the function nests under .some
 match _memmem(haystack, needle):
-    case .Some(loc):
+    case .some(loc):
         return Int(loc) - Int(self.unsafe_ptr())
-    case .None:
+    case .none:
         return -1
 
 # WRONG: check, then unwrap
@@ -591,7 +591,7 @@ if not ptr:
 return _DLCallable(ptr.unsafe_value())
 
 # CORRECT
-guard case .Some(loc) = _memmem(haystack, needle) else:
+guard case .some(loc) = _memmem(haystack, needle) else:
     return -1
 return Int(loc) - Int(self.unsafe_ptr())
 ```
@@ -601,23 +601,23 @@ Destructure a tuple payload in the pattern, not in the body:
 ```mojo
 # WRONG: bind the tuple, then unpack it
 var pair_opt = lookup(key) # Optional[Tuple[Int, List[Int]]]
-if case .Some(pair) = pair_opt:
+if case .some(pair) = pair_opt:
     var index: Int
     index, ref nums = pair
     use(index, nums)
 
 # CORRECT
-if case .Some((index, nums)) = lookup(key):
+if case .some((index, nums)) = lookup(key):
     use(index, nums)
 ```
 
 `if case` composes with the else-arm discipline: an unwrap in one branch of
 a larger conditional chain stays readable as
-`if case .Some(x) = opt: ... elif <other cond>: ...`. Prefer it even when
-the guard is `comptime` (`comptime if case .Some(fn) = wrapper:`).
+`if case .some(x) = opt: ... elif <other cond>: ...`. Prefer it even when
+the guard is `comptime` (`comptime if case .some(fn) = wrapper:`).
 
 All of these compose with `comptime` — parameters bind as parameters, and
-`comptime guard case .Some(v) = param else:` keeps `v` bound for the rest
+`comptime guard case .some(v) = param else:` keeps `v` bound for the rest
 of the block:
 
 ```mojo
@@ -648,11 +648,11 @@ match point:
   snapshots the subject once.
 - `elif` chains over unrelated expressions stay `if`/`elif`. Parameter
   subjects take `comptime match`.
-- A `match` on an `Optional` whose `.None` arm only exits,
+- A `match` on an `Optional` whose `.none` arm only exits,
   `if case ... else: <exit>`, and `if not opt: <exit>` followed by
   `.value()` all become `guard case`.
-- A `.Some(t)` binding whose tuple is unpacked in the body becomes
-  `.Some((a, b))`.
+- A `.some(t)` binding whose tuple is unpacked in the body becomes
+  `.some((a, b))`.
 - A bare name in a pattern binds; if a comparison was meant, use `== name`
   (enum cases excepted: `case Color.red:` / `case .red:`).
 - Guarded cases don't count toward exhaustiveness; missing *coverage* warns

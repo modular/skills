@@ -675,10 +675,10 @@ if not opt:
     return -1
 use(opt.value())
 # CORRECT
-guard case .Some(x) = opt else:     # else must exit
+guard case .some(x) = opt else:     # else must exit
     return -1
 use(x)                                # x stays bound to the end of the block
-if case .Some(x) = opt:               # use it only if present
+if case .some(x) = opt:               # use it only if present
     use(x)
 var n = opt.or_else(0)                # default
 ```
