@@ -285,7 +285,7 @@ def gather_last_tokens(h: Tensor, input_row_offsets: Tensor) -> Tensor:
 - No `is_distributed` branch: `call_on_mesh` runs `fn` once on a one-device
   mesh, so one code path covers one device and many.
 - Module code, per-device constants and several ops are all fine in `fn`:
-  `deepseekV41_modulev3/layers/block.py`'s `_on_each_device` is the
+  `deepseekV41/layers/block.py`'s `_on_each_device` is the
   reference. Its `mesh.num_devices == 1` early return is only a fast path.
 - `transfer_to()` cannot move a tensor to or from `Unknown()`; only
   `rebind_mapping()` changes that placement, and it moves no data. The claim
