@@ -31,7 +31,7 @@ the diff against [idiomatic-mojo.md](references/idiomatic-mojo.md): the style
 rules code reviewers flag most often (open-coded helpers, redundant casts,
 over-specified parameters, `IndexList` instead of tuples, missing `comptime`,
 unneeded `rebind`, `AnyOrigin` or mutable origins on arguments, single-vendor
-gates on generic kernels). Then check it against every section of the
+gates on generic kernels, `alloc` where a `List` will do). Then check it against every section of the
 [Mojo style guide](https://github.com/modular/modular/blob/main/Mojo/docs/contributing/stdlib/stdlib-code-style.md).
 
 ## Removed syntax — DO NOT generate these
@@ -338,9 +338,49 @@ alongside them; those old spellings still compile but warn:
 | `p.init_pointee_move(v)`  | `p.unsafe_write(v)`                     |
 | `p.init_pointee_copy(v)`  | `p.unsafe_write(copy=v)`                |
 
-`alloc(Layout[T](length=n))` returns an `Allocation[T]`, a linear type the
-compiler forces you to dispose of on every path — pass it to `dealloc`, or call
-`unsafe_leak()` to take ownership of the bare pointer:
+### Heap buffers: `List` first
+
+A buffer that one function owns is a `List`, not `alloc` + `dealloc`. Never
+write `unsafe_alloc` / `unsafe_free` in new code; they are being removed.
+
+| Need                                              | Use                                                       |
+|---------------------------------------------------|-----------------------------------------------------------|
+| A buffer one function owns (test, bench, scratch) | `List(length=n, fill=v)` or `List(length=n, fill_with=f)` |
+| A small fixed size                                | `Array[T, N](fill=v)`                                     |
+| The host side of a device copy                    | `ctx.enqueue_create_host_buffer[dt](n)`, or a `List`      |
+| Stricter alignment than `T`'s own                 | `alloc` with an aligned `Layout`, then `into_managed()`   |
+| A type that owns heap storage                     | An `Allocation` field (below)                             |
+
+```mojo
+from std.memory import Layout
+
+var x = List(length=n, fill_with=lambda (i: Int) -> Float32: Float32(i))
+f(x)                     # an API that takes a Span
+g(x.unsafe_ptr(), n)     # an API that needs a pointer
+ctx.enqueue_copy(dev_buf, x)
+ctx.synchronize()
+# This list's last use is an async copy; keep it alive past the sync.
+_ = x^
+
+# Aligned: a live `Allocation` can't cross a call that raises, so finish
+# initializing and call `into_managed()` before the next raising call.
+var a = alloc(Layout[Float32, alignment=.of_bytes[64]()](length=n))
+# SAFETY: The storage is fresh from `alloc`, so no element holds a value to
+# leak.
+_ = a.storage().unsafe_init_with(lambda (_i: Int) -> Float32: 0)
+var buf = a^.into_managed()  # frees itself after its last use, even on raise
+```
+
+Mojo destroys a list after its last use, not at the end of its scope. Keep it
+alive (`_ = x^`, with a comment saying why) past the sync or launch when an
+async copy reads it after its last use, or when its address escapes untracked
+(`Int(ptr)`, an untracked-origin field or cast). `ManagedAllocation` is not
+re-exported by `std.memory`; import it from `std.memory.alloc`.
+
+When you do need `alloc`, `alloc(Layout[T](length=n))` returns an
+`Allocation[T]`, a linear type the compiler forces you to dispose of on every
+path — pass it to `dealloc`, or call `unsafe_leak()` to take ownership of the
+bare pointer:
 
 ```mojo
 from std.memory import Layout, dealloc

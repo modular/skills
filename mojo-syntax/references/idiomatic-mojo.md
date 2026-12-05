@@ -747,3 +747,34 @@ gpu_constraints = ["//:has_gpu"],
   (`# (TileTensor-based)`).
 - Don't commit agent status or design notes next to source.
 - Changelog entries describe the end state, not intermediate steps.
+
+## 16. Heap buffers: `List`, not `alloc`
+
+A buffer that one function owns is a `List`: it frees itself, checks
+indices on the CPU, and its views keep it alive. Flag every new
+`unsafe_alloc` / `unsafe_free`. Flag `alloc` + `dealloc` unless absolutely
+necessary for performance and it's required to use uninitialized memory.
+Notably, in test code or benchmark setup/verification code, a `List` is almost
+always the better choice.
+A small fixed size is an `Array`; the host side of a device copy may be a
+`HostBuffer`.
+
+```mojo
+# WRONG
+var x = unsafe_alloc[Float32](n) # or "alloc(Layout)"
+for i in range(n):
+    x[unsafe_offset=i] = 0
+f(x, n)
+x.unsafe_free()
+# CORRECT
+var x = List(length=n, fill=Float32(0))
+f(x)  # takes a Span; pass x.unsafe_ptr() where an API needs a pointer
+```
+
+- Don't zero a `List` by hand after `fill=`, and don't use
+  `unsafe_uninit_length`.
+- A list whose last use is an async copy or launch, or whose address
+  escapes untracked (`Int(ptr)`, an untracked-origin field or cast), needs
+  `_ = list^` after the sync, with a comment that gives the reason.
+- On an `alloc` path, prefer `into_managed()` over `unsafe_leak()` plus a
+  rebuilt `Allocation`, and give each `unsafe_` call a `# SAFETY:` comment.
