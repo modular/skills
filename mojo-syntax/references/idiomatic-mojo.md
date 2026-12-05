@@ -2,7 +2,7 @@
 
 The main `mojo-syntax` skill makes code compile; these rules make it pass
 review. Before submitting or reviewing Mojo, scan the diff for every WRONG
-pattern below. The first five sections are the ones reviewers flag most
+pattern below. The first six sections are the ones reviewers flag most
 often in agent-written code. These rules add to the
 [Mojo style guide](https://github.com/modular/modular/blob/main/Mojo/docs/contributing/stdlib/stdlib-code-style.md);
 apply both.
@@ -41,7 +41,53 @@ comptime align = align_of[SIMD[dtype, 8]]()
 var v = ptr.unsafe_load[width=8, alignment=align](off)
 ```
 
-## 2. Don't cast values that already have the right type
+## 2. Pointer and tensor arguments: origin `_`, `Imm` unless written
+
+An argument's origin is `_` unless something forces a concrete one. `_`
+infers the caller's origin, so lifetimes and exclusivity stay checked. Flag
+`MutUntrackedOrigin`, `ImmUntrackedOrigin`, `MutAnyOrigin`, `ImmAnyOrigin`,
+and their `UnsafeAnyOrigin` spellings on a function argument, and any
+`.as_unsafe_any_origin()` added at a call site to satisfy one; fix the
+signature instead. Inputs that are never written are `Imm`, so the signature
+shows which arguments are outputs. Flag a `MutPointer` or `MutTileTensor`
+argument that the function only reads.
+
+```mojo
+# WRONG                                        # CORRECT
+src: MutPointer[Float32, MutUntrackedOrigin]   src: ImmPointer[Float32, _]
+dst: MutPointer[Float32, MutUntrackedOrigin]   dst: MutPointer[Float32, _]
+src: Pointer[Float32, ImmAnyOrigin]            src: ImmPointer[Float32, _]
+dst: Pointer[Float32, MutAnyOrigin]            dst: MutPointer[Float32, _]
+x: TileTensor[dtype, L, ImmAnyOrigin]          x: ImmTileTensor[dtype, L, _]
+f(p.as_unsafe_any_origin())                    f(p)
+```
+
+The main exception is a GPU kernel entry point: `enqueue_function` rejects
+a kernel whose origins are `_`, so an entry point takes `MutUntrackedOrigin`
+for outputs and `ImmUntrackedOrigin` for inputs. Helpers the kernel calls
+still take `_`. The Origin system table in the `mojo-syntax` skill lists
+the other exceptions.
+
+A caller holding mutable data doesn't make the parameter mutable. A
+mutable pointer or tensor converts implicitly to an immutable parameter
+with a generic origin (`ImmPointer[T, _]`, `ImmTileTensor[dtype, L, _]`).
+For a `TileTensor` parameter with a concrete origin such as
+`ImmUntrackedOrigin`, the caller passes `.as_imm()`. Never widen a
+read-only parameter to `Mut` to match a caller.
+
+With tracked origins, overlapping mutable accesses are rejected. `_`
+preserves an untracked caller's origin; it does not add aliasing checks.
+Ordinary in-place helpers take the buffer once, as a `MutPointer`, rather
+than erasing its origin to bypass the check. Unsafe APIs whose contracts
+explicitly permit overlap, such as `unsafe_memmove`, are an exception;
+callers must uphold their safety requirements.
+
+Loads from immutable data are invariant by default; don't pass
+`invariant=True` or other no-op arguments. Write `ImmPointer`,
+`MutPointer`, `ImmTileTensor`, and `MutTileTensor` rather than spelling out
+`mut=True` or `mut=False`.
+
+## 3. Don't cast values that already have the right type
 
 `thread_idx`, `block_idx`, `block_dim`, `grid_dim` fields return `Int`.
 Don't wrap them in `Int(...)`, and don't copy that pattern from older
@@ -57,7 +103,7 @@ var tile_m = UInt32(block_idx.y)  ...  Int(tile_m)   var tile_m = block_idx.y
 Cast only at the boundary where the other type is actually required
 (for example, comparing against a `UInt32` offset).
 
-## 3. Let parameters be inferred
+## 4. Let parameters be inferred
 
 Omit parameter lists that the arguments already determine. Don't add a
 `rank`/`dtype`/`layout` parameter that the argument type carries.
@@ -83,7 +129,7 @@ Check the parameter's default before dropping it — removing an explicit
 A default is not a constraint: with `b_type: DType = a_type`, a check
 comparing the two never fires for callers that omit `b_type`.
 
-## 4. Build coordinates from tuples, not `IndexList`/`Index`
+## 5. Build coordinates from tuples, not `IndexList`/`Index`
 
 Tuples convert implicitly to coordinate types. A single-element tuple is
 `(x,)`. Don't create an `IndexList` or `Index` only to pass it on.
@@ -103,7 +149,7 @@ If a mixed-type tuple fails to unify (e.g. `Tuple[Int, UInt32]`), cast the
 odd element; don't fall back to `IndexList`. For fully static shapes and
 sizes, prefer the `coord` comptime helper.
 
-## 5. `comptime` for compile-time-known work
+## 6. `comptime` for compile-time-known work
 
 ```mojo
 # WRONG                                   # CORRECT
@@ -129,7 +175,7 @@ var c = TileTensor(ptr, row_major((M, N)))
 var c = TileTensor(ptr, row_major((M, Idx[N])))
 ```
 
-## 6. Don't `rebind` unless the types already match
+## 7. Don't `rebind` unless the types already match
 
 `rebind` is a compile-time promise that two types are identical after
 elaboration, not a cast. Try deleting every `rebind` you add or touch; keep
@@ -172,42 +218,8 @@ rebind[TileTensor[dtype, LayoutB, origin]](tile_a)
 
 The same applies to origins: never cast to an any-origin
 (`.as_unsafe_any_origin()`, `unsafe_origin_cast[MutAnyOrigin]`) to make
-types line up (see §7), and use `TileTensor.as_imm()` rather than
+types line up (see §2), and use `TileTensor.as_imm()` rather than
 overriding `mut=False`.
-
-## 7. Leave origins unbound; mark read-only data immutable
-
-An argument's origin is `_` unless something forces a concrete one. `_`
-infers the caller's origin, so lifetimes and exclusivity stay checked.
-Never write `MutAnyOrigin`, `ImmAnyOrigin`, or their `UnsafeAnyOrigin`
-spellings in new code, and never add `.as_unsafe_any_origin()` at a call
-site to satisfy one; fix the signature instead. Inputs that are never
-written take immutable origins so the signature shows which arguments are
-outputs.
-
-```mojo
-# WRONG                                        # CORRECT
-src: Pointer[Float32, ImmAnyOrigin]            src: ImmPointer[Float32, _]
-dst: Pointer[Float32, MutAnyOrigin]            dst: MutPointer[Float32, _]
-x: TileTensor[dtype, L, ImmAnyOrigin].         x: ImmTileTensor[dtype, L, _]
-f(p.as_unsafe_any_origin())                    f(p)
-```
-
-GPU kernel entry points are the exception: `enqueue_function` can't
-infer `_`, so they take `MutUntrackedOrigin` / `ImmUntrackedOrigin`.
-Helpers the kernel calls still take `_`.
-
-A caller holding mutable data doesn't make the parameter mutable. A
-mutable value converts implicitly to an immutable parameter with a
-generic origin (`ImmTileTensor[dtype, L, _]`); with a concrete origin
-such as `ImmUntrackedOrigin`, the caller passes `.as_imm()`. Never widen a
-read-only parameter to `mut=True` to match a caller.
-
-Loads from immutable data are invariant by default; don't pass
-`invariant=True` or other no-op arguments. Prefer the named type prefixes
-to describe the mutability of the underlying data such as `ImmPointer`,
-`MutPointer`, `ImmTileTensor`, and `MutTileTensor` over the `mut=True`
-or `mut=False` prefix.
 
 ## 8. TileTensor over raw pointers
 
@@ -257,7 +269,7 @@ Remaining `raw_load`/`raw_store` uses need a tracking issue.
 - Derive lists from existing ones (`float_dtypes.join(integer_dtypes)`).
 - Lift repeated blocks into a helper or `comptime` alias.
 - Return a `Tuple` from a helper rather than making callers do `+1, +2`
-  offset arithmetic; pack scalar kernel args into one `InlineArray` and
+  offset arithmetic; pack scalar kernel args into one `Array` and
   buffer instead of several buffers or fake `Pointer`s.
 - Prefer t-strings over string concatenation. For example:
 

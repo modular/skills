@@ -85,6 +85,8 @@ def my_kernel[
 - `global_idx.x` returns `Int` — compare directly with `size`.
 - For simple cases with a single fixed layout, `type_of(layout)` also works:
   `MutTileTensor[dtype, type_of(layout), MutUntrackedOrigin]`.
+- Follow the [pointer and tensor argument rules](../mojo-syntax/references/idiomatic-mojo.md)
+  for kernel entry points and device helpers.
 
 ## TileTensor — the primary GPU data abstraction
 
@@ -537,7 +539,8 @@ var vec_tensor = tensor.vectorize[1, 4]()  # group elements into SIMD[4]
 ## Reduction pattern
 
 Pointer indexing is `ptr[unsafe_offset=i]` — bare `ptr[i]` is deprecated. Use
-`MutPointer`; `UnsafePointer` was removed.
+`MutPointer` for outputs and `ImmPointer` for inputs; `UnsafePointer` was
+removed.
 
 ```mojo
 from std.bit import log2_floor

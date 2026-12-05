@@ -28,10 +28,11 @@ slightly in functionality.
 
 Compiling isn't the bar for review. Before submitting or reviewing Mojo, check
 the diff against [idiomatic-mojo.md](references/idiomatic-mojo.md): the style
-rules code reviewers flag most often (open-coded helpers, redundant casts,
-over-specified parameters, `IndexList` instead of tuples, missing `comptime`,
-unneeded `rebind`, `AnyOrigin` or mutable origins on arguments, single-vendor
-gates on generic kernels, `alloc` where a `List` will do). Then check it against every section of the
+rules code reviewers flag most often (open-coded helpers, pointer and tensor
+arguments that aren't `ImmPointer[T, _]` / `MutPointer[T, _]`, redundant
+casts, over-specified parameters, `IndexList` instead of tuples, missing
+`comptime`, unneeded `rebind`, single-vendor gates on generic kernels, `alloc`
+where a `List` will do). Then check it against every section of the
 [Mojo style guide](https://github.com/modular/modular/blob/main/Mojo/docs/contributing/stdlib/stdlib-code-style.md).
 
 ## Removed syntax — DO NOT generate these
@@ -159,6 +160,12 @@ def view2[origin: Origin, //](ref[origin] self) -> ...:           # ref[origin] 
 or `[...]` parameter names, but invalid as argument names
 (`def cmp(got: T, imm: T)` → `"error: expected argument name"`). Rename
 (`expected`, `reference`, etc.).
+
+## Pointer and tensor arguments: origin `_`, `Imm` unless written
+
+Follow the [pointer and tensor argument rules](references/idiomatic-mojo.md)
+for signatures and call sites. See [Origin system](#origin-system) for
+cases that require a concrete origin.
 
 ## Lifecycle methods
 
@@ -314,14 +321,15 @@ For-in: `for item in col:` (immutable) / `for ref item in col:` (mutable).
 
 ## Memory and pointer types
 
-| Type                          | Use                                                      |
-|-------------------------------|----------------------------------------------------------|
-| `Pointer[T, mut=M, origin=O]` | Safe, non-nullable. Deref with `p[]`.                    |
-| `Optional[Pointer[T, O]]`     | Nullable pointer; `None` is the null niche.              |
-| `Allocation[T]`               | Owning handle returned by `alloc`. Explicitly destroyed. |
-| `Span(list)`                  | Non-owning contiguous view.                              |
-| `OwnedPointer[T]`             | Unique ownership (like Rust `Box`).                      |
-| `ArcPointer[T]`               | Reference-counted shared ownership.                      |
+| Type                                    | Use                                                      |
+|-----------------------------------------|----------------------------------------------------------|
+| `Pointer[T, mut=M, origin=O]`           | Safe, non-nullable. Deref with `p[]`.                    |
+| `MutPointer[T, O]` / `ImmPointer[T, O]` | `Pointer` with `mut` fixed. Write these in signatures.   |
+| `Optional[Pointer[T, O]]`               | Nullable pointer; `None` is the null niche.              |
+| `Allocation[T]`                         | Owning handle returned by `alloc`. Explicitly destroyed. |
+| `Span(list)`                            | Non-owning contiguous view.                              |
+| `OwnedPointer[T]`                       | Unique ownership (like Rust `Box`).                      |
+| `ArcPointer[T]`                         | Reference-counted shared ownership.                      |
 
 `UnsafePointer` and the other legacy pointer aliases were **removed** and are
 hard errors (see the table at the top). Most of the pointer API was renamed
@@ -435,27 +443,20 @@ Key types: `Origin`, `MutOrigin`, `ImmOrigin`, `MutUntrackedOrigin`,
 value's origin.
 
 **Never write `AnyOrigin` or `UnsafeAnyOrigin`** in any spelling
-(`MutAnyOrigin`, `ImmAnyOrigin`, `MutUnsafeAnyOrigin`, ...), and never call
-`.as_unsafe_any_origin()`. They are an unsafe escape hatch slated for removal:
-they turn off exclusivity checking and keep every value in scope alive. Leave
-an argument's origin unbound with `_`, which infers the caller's origin:
+(`MutAnyOrigin`, `ImmAnyOrigin`, `MutUnsafeAnyOrigin`, ...) unless an API's
+function type demands it, and never call `.as_unsafe_any_origin()`. They are
+an unsafe escape hatch slated for removal: they turn off exclusivity checking
+and keep every value in scope alive. Function arguments take `_` (see Pointer
+and tensor arguments). Where `_` can't be used, name a concrete origin, the
+`Imm` form for data that is only read:
 
-```mojo
-# WRONG
-def add(dst: Pointer[UInt32, MutUnsafeAnyOrigin], src: Pointer[UInt32, MutAnyOrigin]): ...
-# CORRECT — `_` infers the origin; read-only inputs are `Imm`
-def add(dst: MutPointer[UInt32, _], src: ImmPointer[UInt32, _]): ...
-def total[LT: TensorLayout](x: ImmTileTensor[.float32, LT, _]) -> Float32: ...
-```
-
-Where `_` can't be used, name a concrete origin, still never an any-origin:
-
-| Case                                          | Origin                                                                    |
-|-----------------------------------------------|---------------------------------------------------------------------------|
-| GPU kernel passed to `enqueue_function`       | `MutUntrackedOrigin` / `ImmUntrackedOrigin` (see GPU skill)               |
-| Nested pointer (`_` inside `_` is rejected)   | Inferred param: `def f[o: ImmOrigin](p: ImmPointer[ImmPointer[T, o], _])` |
-| Struct field borrowing a Mojo value           | An `origin` struct parameter                                              |
-| Struct field pointing at heap/device/C memory | `MutUntrackedOrigin` / `ImmUntrackedOrigin`                               |
+| Case                                              | Origin                                                                          |
+|---------------------------------------------------|---------------------------------------------------------------------------------|
+| GPU kernel passed to `enqueue_function` (no `_`)  | `MutUntrackedOrigin` outputs, `ImmUntrackedOrigin` inputs; helpers take `_`     |
+| Nested pointer (`_` inside `_` is rejected)       | Inferred param: `def f[o: ImmOrigin](p: ImmPointer[ImmPointer[T, o], _])`       |
+| Struct field borrowing a Mojo value               | An `origin` struct parameter                                                    |
+| Non-owning struct field into heap/device/C memory | `MutUntrackedOrigin` / `ImmUntrackedOrigin`                                     |
+| A function type an API fixes                      | The API's type exactly, e.g. `def_method`'s `Pointer[Self, MutUnsafeAnyOrigin]` |
 
 Replacing AnyOrigin can expose a latent lifetime bug: wrong results, usually
 no crash. A live any-origin value keeps every value in scope alive, so code
@@ -464,11 +465,11 @@ untracked-origin field, laundered through `unsafe_from_address=Int(...)`, or
 cast with `.as_unsafe_any_origin()`) only worked by accident. Once origins are
 threaded through, `x` is destroyed after its last *visible* use. Confirm with
 `_ = x` after the real last use; fix by tying the pointer (origin parameter on
-the struct, `Pointer(to=x)` with no cast), never by restoring AnyOrigin.
-Origins don't reorder loads or stores, so don't blame aliasing. The one
-codegen effect is mutability: on GPU, loads through an `ImmPointer` or
-immutable `TileTensor` are invariant by default, so don't read memory other
-threads rewrite through one.
+the struct, `Pointer(to=x)` with no cast), never by restoring AnyOrigin or
+switching to an untracked origin. Origins don't reorder loads or stores, so
+don't blame aliasing. The one codegen effect is mutability: on GPU, loads
+through an `ImmPointer` or immutable `TileTensor` are invariant by default, so
+don't read memory other threads rewrite through one.
 
 ## Testing
 
