@@ -530,7 +530,7 @@ class Donor:
     def builds_config(self) -> bool:
         """Whether the donor's module is built from a config object.
 
-        Always true for a registered donor. ``qwen3_embedding_modulev3``'s
+        Always true for a registered donor. ``qwen3_embedding``'s
         ``_create_model_config`` returns ``None`` and builds its module
         from ``huggingface_config``, so the port has no config to re-type.
         """
