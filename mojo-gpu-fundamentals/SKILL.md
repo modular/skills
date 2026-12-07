@@ -73,16 +73,22 @@ def my_kernel[
 ](
     input: ImmTileTensor[dtype, LT, ImmUntrackedOrigin],
     output: MutTileTensor[dtype, LT, MutUntrackedOrigin],
-    size: Int,                                    # scalar args are fine
+    size: Int32,                                  # fixed-width, never Int
 ):
     comptime assert input.flat_rank == 1, "expected 1D tensor"
     var tid = global_idx.x
-    if tid < size:
+    if tid < Int(size):
         output[tid] = input[tid] * 2
 ```
 
 - Kernel functions cannot raise.
-- `global_idx.x` returns `Int` — compare directly with `size`.
+- Scalar kernel arguments must be fixed-width: `Int32`, `Int64`, `UInt32`,
+  `Float32`, or `UInt8` for a flag. `Int`, `UInt` and `Bool` aren't
+  `DevicePassable`. Passing one fails with `constraint failed: Int and UInt
+  do not conform to DevicePassable` at the end of a long instantiation trace,
+  or, for `Bool`, `an element of 'encoded_args' with type 'Bool' does not
+  conform to trait 'DevicePassable'`. `Int` is fine inside the kernel body.
+- `global_idx.x` returns `Int`, so compare it with `Int(size)`.
 - For simple cases with a single fixed layout, `type_of(layout)` also works:
   `MutTileTensor[dtype, type_of(layout), MutUntrackedOrigin]`.
 - Follow the [pointer and tensor argument rules](../mojo-syntax/references/idiomatic-mojo.md)
@@ -101,10 +107,13 @@ comptime layout_2d = row_major[64, 64]()                   # 2D (rows, cols)
 comptime layout_3d = row_major[10, 5, 3]()                 # 3D (e.g. H, W, C)
 ```
 
-For runtime-known dimensions, use `Idx()`:
+For runtime-known dimensions, pass the `Int` values directly. `Idx[N]` marks a
+compile-time dimension and is already a value, so there is no `Idx(n)` or
+`Idx[N]()`:
 
 ```mojo
-var layout = row_major(Idx(M), Idx(N))                     # runtime dims
+var layout = row_major(M, N)                               # runtime dims
+var mixed = row_major(M, Idx[64])                          # static cols
 ```
 
 ### Creating tensors from buffers
@@ -234,7 +243,7 @@ ctx.synchronize()
 ctx.enqueue_function[my_kernel](
     input_tensor,
     output_tensor,
-    size,                    # scalar args passed directly
+    Int32(size),             # scalar args: fixed-width types only
     grid_dim=num_blocks,     # 1D: scalar
     block_dim=block_size,    # 1D: scalar
 )
@@ -426,10 +435,10 @@ def add_kernel(
     a: ImmTileTensor[dtype, type_of(layout), ImmUntrackedOrigin],
     b: ImmTileTensor[dtype, type_of(layout), ImmUntrackedOrigin],
     c: MutTileTensor[dtype, type_of(layout), MutUntrackedOrigin],
-    size: Int,
+    size: Int32,
 ):
     var tid = global_idx.x
-    if tid < size:
+    if tid < Int(size):
         c[tid] = a[tid] + b[tid]
 
 def main() raises:
@@ -446,7 +455,7 @@ def main() raises:
     var c = TileTensor(c_buf, layout)
 
     ctx.enqueue_function[add_kernel](
-        a.as_imm(), b.as_imm(), c, N,
+        a.as_imm(), b.as_imm(), c, Int32(N),
         grid_dim=ceildiv(N, BLOCK),
         block_dim=BLOCK,
     )
