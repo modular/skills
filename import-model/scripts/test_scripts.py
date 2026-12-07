@@ -522,7 +522,7 @@ def test_scaffold_registered_gemma3(arch_name: str, tmp_path: Path) -> None:
     ("slug", "expected", "builds_config"),
     [
         (
-            "qwen3_embedding",
+            "qwen3_embedding_modulev3",
             ["task=PipelineTask.EMBEDDINGS_GENERATION"],
             False,
         ),
@@ -554,7 +554,7 @@ def test_scaffold_task_donors(
 ) -> None:
     """Embedding and reasoning donors keep their registration settings.
 
-    ``qwen3_embedding``'s ``_create_model_config`` returns
+    ``qwen3_embedding_modulev3``'s ``_create_model_config`` returns
     ``None``, so its port has no config to re-type.
     """
     files = _render_port(slug, "Qwen3ForCausalLM").files
@@ -595,7 +595,7 @@ def test_scaffold_reads_rope_theta_with_get_rope_theta(tmp_path: Path) -> None:
     The donor reads ``huggingface_config.rope_theta``, which Transformers 5
     moves into ``rope_parameters``.
     """
-    files = _render_port("qwen3_embedding", "Qwen3ForCausalLM").files
+    files = _render_port("qwen3_embedding_modulev3", "Qwen3ForCausalLM").files
     model = files["model.py"]
     assert "huggingface_config.rope_theta" not in model
     assert "get_rope_theta(huggingface_config)" in model
@@ -603,7 +603,7 @@ def test_scaffold_reads_rope_theta_with_get_rope_theta(tmp_path: Path) -> None:
     assert imports["get_rope_theta"] == (
         "max.pipelines.lib.pipeline_variants.utils.get_rope_theta"
     )
-    _lint(files, "port_qwen3_embedding", tmp_path)
+    _lint(files, "port_qwen3_embedding_modulev3", tmp_path)
 
 
 def test_format_port_formats_long_lines(tmp_path: Path) -> None:
@@ -639,7 +639,7 @@ def test_format_port_without_ruff(
 @pytest.mark.parametrize(
     ("slug", "flag"),
     [
-        ("qwen3_embedding", " --task embeddings_generation"),
+        ("qwen3_embedding_modulev3", " --task embeddings_generation"),
         ("llama3_modulev3", ""),
     ],
 )
