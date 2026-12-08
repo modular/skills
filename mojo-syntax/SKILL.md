@@ -33,7 +33,7 @@ arguments that aren't `ImmPointer[T, _]` / `MutPointer[T, _]`, redundant
 casts, over-specified parameters, `IndexList` instead of tuples, missing
 `comptime`, unneeded `rebind`, single-vendor gates on generic kernels, `alloc`
 where a `List` will do). Then check it against every section of the
-[Mojo style guide](https://github.com/modular/modular/blob/main/Mojo/docs/contributing/stdlib/stdlib-code-style.md).
+[Mojo style guide](https://github.com/modular/modular/blob/main/Mojo/docs/contributing/stdlib/code-style.md).
 
 ## Removed syntax — DO NOT generate these
 
