@@ -125,7 +125,7 @@ holds the decoder layers directly takes a plain `removeprefix("model.")`.
 ### Attention projections
 
 If the MAX attention holds **unfused** Q/K/V parameters and concatenates
-them in `forward()` (`olmo3`, `gemma3_modulev3`):
+them in `forward()` (`olmo3`, `gemma4_modulev3`):
 
 | HF                                 | MAX                                |
 |------------------------------------|------------------------------------|

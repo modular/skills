@@ -26,7 +26,7 @@ the donor's behavior and exposes the deltas a port typically overrides:
   to its weight rules when the donor loads through rules.
 - ``arch.py``: the registration, with the donor's serving settings.
 
-A donor that registers its modules by role (``gemma3_modulev3``) gives a
+A donor that registers its modules by role (``gemma4_modulev3``) gives a
 port that does the same: ``arch.py`` sets
 ``modules={GraphRole.DECODER: <Short>}``, the root module is constructed as
 ``<Short>(config)`` and its ``forward`` takes ``DecoderInputs``, and there is
@@ -39,7 +39,8 @@ model has.
 
 ``--full-copy`` mode: copy every donor file verbatim and sed-rename
 slug/class references. Use it only when the port needs a module tree with a
-different shape from every donor (Gemma3, Llama4). Most ports don't.
+different shape from every donor (multi-tower models such as Llama4).
+Most ports don't.
 
 Usage:
     pixi run python scaffold.py <HF_MODEL_ID> --start-from olmo3 --output-dir <output_dir>
@@ -198,7 +199,8 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "--full-copy",
         action="store_true",
         help="Copy every donor file verbatim and sed-rename. Use only if the "
-        "port needs a module tree no donor has (Gemma3, Llama4 shapes).",
+        "port needs a module tree no donor has (multi-tower shapes such as "
+        "Llama4).",
     )
 
 

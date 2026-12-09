@@ -26,10 +26,10 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         help="Hub model the smoke tests inspect and scaffold",
     )
     parser.addoption(
-        "--gemma3-hf-id",
-        default="unsloth/gemma-3-270m-it",
-        help="Ungated Gemma 3 checkpoint the registered-donor smoke test "
-        "scaffolds from gemma3_modulev3",
+        "--gemma4-hf-id",
+        default="google/gemma-4-12B-it",
+        help="Ungated Gemma 4 checkpoint the registered-donor smoke test "
+        "scaffolds from gemma4_modulev3",
     )
     parser.addoption(
         "--snapshot-dir",

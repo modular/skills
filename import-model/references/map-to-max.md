@@ -25,20 +25,21 @@ Map the `config.json` findings to a starting arch:
 | HF signal                                       | Starting arch                                                         |
 |-------------------------------------------------|-----------------------------------------------------------------------|
 | `LlamaForCausalLM` (or compatible)              | `llama3_modulev3`                                                     |
-| `Qwen2ForCausalLM`, `Qwen3ForCausalLM`          | `llama3_modulev3`, with QK-norm from `gemma3_modulev3`                |
-| `layer_types` mixing sliding and full attention | `olmo3` or `gemma3_modulev3`                                          |
-| `Gemma3ForCausalLM`                             | `gemma3_modulev3`                                                     |
+| `Qwen2ForCausalLM`, `Qwen3ForCausalLM`          | `llama3_modulev3`, with QK-norm from `gemma4_modulev3`                |
+| `layer_types` mixing sliding and full attention | `olmo3` or `gemma4_modulev3`                                          |
+| Gemma 3 or Gemma 4 derivative                   | `gemma4_modulev3`                                                     |
 | `Phi3ForCausalLM` (fused `qkv_proj`)            | `phi3_modulev3`                                                       |
 | `GraniteForCausalLM` (MuP scalars)              | `granite_modulev3`                                                    |
 | Any `*MoeForCausalLM` (sparse experts, top-k)   | `gpt_oss_modulev3`                                                    |
 | `DeepseekV2ForCausalLM`, MLA on one GPU         | `deepseekV2_modulev3`                                                 |
 | `DeepseekV3ForCausalLM`, MLA + MoE across GPUs  | `deepseekV3_modulev3`                                                 |
 | Hybrid attention and Mamba layers               | `nemotron_h_modulev3`                                                 |
-| Vision-language (image + text)                  | `gemma3_modulev3`, `idefics3_modulev3`, `kimik2_5_modulev3`           |
+| Vision-language (image + text)                  | `gemma4_modulev3`, `idefics3_modulev3`, `kimik2_5_modulev3`           |
 | `*ForMaskedLM` / sentence-embedding encoder     | `mpnet_modulev3`, `qwen3_embedding`                                   |
 
-`gemma3_modulev3` puts QK-norm per head (Qwen3's layout). `olmo3` puts it
-across the full projection width. Check which one HF does.
+`gemma4_modulev3` puts QK-norm per head (Qwen3's layout), fused into the
+RoPE and KV-store kernel. `olmo3` puts it across the full projection width.
+Check which one HF does.
 
 `phi3_modulev3` rotates the full head dimension. No single-module ModuleV3
 donor implements partial RoPE, so a `partial_rotary_factor` below 1 is a delta
@@ -68,7 +69,7 @@ match. Pick one of these paths:
 Once you've picked, read its source in your installed MAX package. Start from
 `max/pipelines/architectures/<chosen_slug>/arch.py`. A registered donor
 names its root module there, in `modules={GraphRole.DECODER: <Module>}`
-(`gemma3_modulev3/gemma3.py`). Otherwise, `pipeline_model=` names the
+(`gemma4_modulev3/modules.py`). Otherwise, `pipeline_model=` names the
 pipeline model in `model.py`, whose `_instantiate_module()` names the root
 module (`olmo3/olmo3.py`). Read the file that defines the root module next.
 

@@ -232,7 +232,7 @@ distributed machinery maps onto V3 as follows:
   `_init_distributed_runtime()` is an existing custom-pipeline integration
   pattern, not boilerplate to add to a registered architecture.
 
-`gemma3_modulev3/` (TP) and `deepseekV3_modulev3/` (TP, TP + EP, DP + EP)
+`gemma4_modulev3/` (TP) and `deepseekV3_modulev3/` (TP, TP + EP, DP + EP)
 show each pattern.
 
 ### 10. Verify against V2
@@ -249,7 +249,7 @@ installed MAX package, under `max/pipelines/architectures/`. The V3
 migrations to read:
 
 - Single-GPU V3: `olmo3/`, `gpt_oss_modulev3/`, `llama3_modulev3/`
-- Sharded V3: `kimik2_5_modulev3/`, `gemma3_modulev3/`, `deepseekV3_modulev3/`
+- Sharded V3: `kimik2_5_modulev3/`, `gemma4_modulev3/`, `deepseekV3_modulev3/`
 - Hybrid attention with recurrent state: `nemotron_h_modulev3/`
 - V2 for comparison: `gpt_oss/`, `llama3/`
 

@@ -231,18 +231,18 @@ Heuristic HF-signal → donor slug hints are in
 |-----------------------------------------------------|--------------------------------------------------|
 | Llama 3-ish (GQA, RoPE, SwiGLU MLP)                 | `llama3_modulev3`                                |
 | QK-norm, mixed sliding and full attention           | `olmo3`                                          |
-| Gemma-ish (`1 + weight` RMSNorm, dual norm)         | `gemma3_modulev3`                                |
+| Gemma-ish (dual norm, per-head QK-norm)             | `gemma4_modulev3`                                |
 | Phi-ish (fused `qkv_proj` and `gate_up_proj`)       | `phi3_modulev3`                                  |
 | Granite-ish (MuP scalars)                           | `granite_modulev3`                               |
 | MoE (sparse experts, top-k routing)                 | `gpt_oss_modulev3`                               |
 | MLA (latent KV), single GPU                         | `deepseekV2_modulev3`                            |
 | MLA + MoE, multi-GPU (TP, DP + EP)                  | `deepseekV3_modulev3`                            |
 | Hybrid attention and state-space layers             | `nemotron_h_modulev3`                            |
-| Vision-language (scaffold with `--full-copy`)       | `gemma3_modulev3`, `kimik2_5_modulev3`           |
+| Vision-language (scaffold with `--full-copy`)       | `gemma4_modulev3`, `kimik2_5_modulev3`           |
 
 Open the chosen arch's directory and read its root module file and its
 `layers/`. For a registered donor, the root module is the class `arch.py`
-registers for `GraphRole.DECODER` (`gemma3_modulev3/gemma3.py`). For a
+registers for `GraphRole.DECODER` (`gemma4_modulev3/modules.py`). For a
 pipeline model donor, it's the module that `model.py` instantiates in
 `_instantiate_module()` (for example `olmo3/olmo3.py`). You're
 answering one question: which modules change and which stay the same in your
@@ -287,7 +287,7 @@ This reads `architectures[0]` from the Hub `config.json` for
 architecture into `<output_dir>/<slug>/`. The skeleton follows the donor's
 style:
 
-- **Registered donor** (`gemma3_modulev3`): `arch.py` registers the port's
+- **Registered donor** (`gemma4_modulev3`): `arch.py` registers the port's
   root module with `modules={GraphRole.DECODER: <Short>}` and
   `config=<Short>Config`. The framework builds the pipeline model: it
   constructs the module as `<Short>(config)` on a `("tp",)` mesh over the

@@ -75,7 +75,7 @@ block wiring. Use [divergences.md](divergences.md) and layer taps for those.
 | Sliding window                 | `mistralai/Mistral-7B-v0.3`    |
 | MoE, top-k routing             | `Qwen/Qwen3-30B-A3B`           |
 | MLA + MoE                      | `deepseek-ai/DeepSeek-V2-Lite` |
-| Multimodal wrapper (text-only) | `google/gemma-3-12b-it`        |
+| Multimodal wrapper (text-only) | `google/gemma-4-12B-it`        |
 
 Default to `Qwen3-1.7B` when unsure. It has the fastest cold compile.
 

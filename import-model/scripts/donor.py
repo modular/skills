@@ -123,7 +123,7 @@ def _root_module_name(fn: ast.FunctionDef) -> str | None:
     Single-device donors assign the root module to a local
     (``nn_model = Olmo3(...)``), move it to the device, and return the local.
     Multi-device donors return the constructor call from inside
-    ``default_device(mesh)`` (``return Gemma3(...)``).
+    ``default_device(mesh)`` (``return DeepseekV4(...)``).
     """
     for node in ast.walk(fn):
         if (

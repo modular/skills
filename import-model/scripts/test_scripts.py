@@ -177,11 +177,11 @@ def test_architectures_root_namespace(
         # No KV cache: subclasses PipelineModel, not a ModuleV3 base.
         ("mpnet_modulev3", True),
         # Registers its decoder by role and has no pipeline model.
-        ("gemma3_modulev3", True),
+        ("gemma4_modulev3", True),
         # Architectures without a ModuleV3 pipeline model.
         ("llama3", False),
         ("mpnet", False),
-        ("gemma3", False),
+        ("gemma4", False),
         ("deepseekV3", False),
     ],
 )
@@ -201,24 +201,27 @@ def test_modulev3_detection(slug: str, expected: bool) -> None:
 def test_list_modulev3_donors() -> None:
     donors = dict(_DONORS)
     assert donors.get("olmo3") == "Olmo3ForCausalLM"
-    assert donors.get("gemma3_modulev3") == "Gemma3ForCausalLM_ModuleV3"
+    assert (
+        donors.get("gemma4_modulev3")
+        == "Gemma4ForConditionalGeneration_ModuleV3"
+    )
     assert "llama3" not in donors
-    assert {"olmo3", "gemma3_modulev3"} <= _REGISTERED
+    assert {"olmo3", "gemma4_modulev3"} <= _REGISTERED
 
 
 @needs_tree
 def test_registered_donor_resolves_from_its_registration() -> None:
     """A registered donor's classes come from ``modules=`` and ``config=``."""
-    donor = _donor("gemma3_modulev3")
+    donor = _donor("gemma4_modulev3")
     assert donor.registered
     assert donor.lineage == ()
     assert donor.module == max_arch_paths.ImportedName(
-        f"{_ARCH_PKG}.gemma3_modulev3.gemma3", "Gemma3"
+        f"{_ARCH_PKG}.gemma4_modulev3.modules", "Gemma4Decoder"
     )
     assert donor.config == max_arch_paths.ImportedName(
-        f"{_ARCH_PKG}.gemma3_modulev3.model_config", "Gemma3Config"
+        f"{_ARCH_PKG}.gemma4_modulev3.model_config", "Gemma4Config"
     )
-    assert donor.module_stem == "gemma3"
+    assert donor.module_stem == "modules"
     assert donor.builds_config
     assert donor.config_defines("finalize")
     assert "modules" in donor.keywords
@@ -471,17 +474,17 @@ def test_scaffold_modulev3_donors(slug: str, tmp_path: Path) -> None:
 
 @needs_tree
 @pytest.mark.parametrize(
-    "arch_name", ["Gemma3ForCausalLM", "MyGemmaForCausalLM"]
+    "arch_name", ["Gemma4ForConditionalGeneration", "MyGemmaForCausalLM"]
 )
-def test_scaffold_registered_gemma3(arch_name: str, tmp_path: Path) -> None:
-    """A port of ``gemma3_modulev3`` registers a decoder and keeps its settings.
+def test_scaffold_registered_gemma4(arch_name: str, tmp_path: Path) -> None:
+    """A port of ``gemma4_modulev3`` registers a decoder and keeps its settings.
 
     Under the donor's own name, the port's classes reuse the donor's class
     names, so the donor's are imported under aliases.
     """
-    port = "port_gemma3_modulev3"
+    port = "port_gemma4_modulev3"
     short = scaffold.short_name(arch_name)
-    files = _render_port("gemma3_modulev3", arch_name).files
+    files = _render_port("gemma4_modulev3", arch_name).files
     assert sorted(files) == sorted(
         [
             "__init__.py",
@@ -496,16 +499,16 @@ def test_scaffold_registered_gemma3(arch_name: str, tmp_path: Path) -> None:
         f"modules={{GraphRole.DECODER: {short}}},",
         f"config={short}Config,",
         "multi_gpu_supported=True",
-        "supports_overlap_scheduler=False",
+        "supports_overlap_scheduler=True",
         "supports_device_graph_capture=False",
+        "batching=Gemma4ModuleV3BatchProcessor,",
         f"from .{port} import {short}",
     ):
         assert expected in files["arch.py"]
     assert "pipeline_model" not in files["arch.py"]
-    assert "batching=" not in files["arch.py"]
     module = ast.parse(files[f"{port}.py"])
     assert _base_import(module, short) == (
-        f"{_ARCH_PKG}.gemma3_modulev3.gemma3.Gemma3"
+        f"{_ARCH_PKG}.gemma4_modulev3.modules.Gemma4Decoder"
     )
     init = next(
         node
@@ -756,12 +759,12 @@ def test_registered_finalize_keeps_the_port_type() -> None:
     the port's novel fields start at their defaults, and rejects a
     ``finalize`` that returns another config type.
     """
-    rendered = _render_port("gemma3_modulev3", "PortForCausalLM").files[
+    rendered = _render_port("gemma4_modulev3", "PortForCausalLM").files[
         "model_config.py"
     ]
 
     @dataclasses.dataclass(kw_only=True)
-    class Gemma3Config:
+    class Gemma4Config:
         hidden_size: int
         return_logits: str = "last"
 
@@ -776,7 +779,7 @@ def test_registered_finalize_keeps_the_port_type() -> None:
         {
             "dataclass": dataclasses.dataclass,
             "replace": dataclasses.replace,
-            "Gemma3Config": Gemma3Config,
+            "Gemma4Config": Gemma4Config,
         },
     )
     cfg = port_cls(hidden_size=8).finalize(object(), {}, "all")
@@ -909,7 +912,7 @@ _SNAPSHOT_CASES = [
     ("llama3_modulev3", "Qwen3ForCausalLM"),
     ("phi3_modulev3", "Phi4ForCausalLM"),
     # Registers its decoder by role: no model.py.
-    ("gemma3_modulev3", "Gemma3ForCausalLM"),
+    ("gemma4_modulev3", "Gemma4ForConditionalGeneration"),
 ]
 
 
@@ -981,7 +984,7 @@ def test_slug_from_hf_id() -> None:
         # Root module in llama3.py, and compares ``rope_type == "llama3"``.
         ("llama3_modulev3", '"llama3"'),
         # Registered donor: the copy keeps its modules= registration.
-        ("gemma3_modulev3", "modules={GraphRole.DECODER:"),
+        ("gemma4_modulev3", "modules={GraphRole.DECODER:"),
     ],
 )
 def test_full_copy(slug: str, kept: str, tmp_path: Path) -> None:
@@ -1216,7 +1219,10 @@ def test_list_native_archs_smoke() -> None:
     assert "Qwen3ForCausalLM\tqwen3_embedding\n" in out
     donors = _run("list_native_archs.py", "--donors")
     assert "olmo3\tOlmo3ForCausalLM\tregistered\n" in donors
-    assert "gemma3_modulev3\tGemma3ForCausalLM_ModuleV3\tregistered\n" in donors
+    assert (
+        "gemma4_modulev3\tGemma4ForConditionalGeneration_ModuleV3\tregistered\n"
+        in donors
+    )
 
 
 _HUB_SMOKE: list[tuple[str, Callable[[str], list[str]], str]] = [
@@ -1272,12 +1278,12 @@ def test_scaffold_registered_smoke(
     The port has no pipeline model of its own, so this covers the one MAX
     builds from ``modules=`` for a custom architecture.
     """
-    hf_id = request.config.getoption("--gemma3-hf-id")
+    hf_id = request.config.getoption("--gemma4-hf-id")
     _run(
         "scaffold.py",
         hf_id,
         "--start-from",
-        "gemma3_modulev3",
+        "gemma4_modulev3",
         "--output-dir",
         str(tmp_path),
         "--slug",

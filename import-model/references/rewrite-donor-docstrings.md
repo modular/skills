@@ -106,13 +106,13 @@ class MyLargeMoE(Module[[Tensor, Tensor, Tensor], tuple[Tensor, ...]]):
 ## Wrong code comments
 
 ```python
-# Per-head RMSNorm for Q and K (Gemma3-specific)
+# Per-head RMSNorm for Q and K (Gemma4-specific)
 self.q_norm = RMSNorm(...)
 self.k_norm = RMSNorm(...)
 ```
 
 If your model has no QK-norm, delete the dead code or explain why fields
-remain (e.g. donor sharding plumbing). Don't leave the Gemma3-specific
+remain (e.g. donor sharding plumbing). Don't leave the Gemma4-specific
 comment.
 
 ## Wrong behavior claims that a name grep misses
@@ -140,7 +140,7 @@ Classify each match:
 
 - **OK**: explicit lineage ("Structurally mirrors deepseekV3_modulev3 …").
   Leave it.
-- **Wrong**: donor behavior that doesn't apply, such as "Gemma3-specific
+- **Wrong**: donor behavior that doesn't apply, such as "Gemma4-specific
   QK-norm" with no QK-norm, or "Supports single-GPU" in a multi-GPU-only
   file. Rewrite or delete.
 - **Stale**: wrong line numbers, names, or paths. Update or remove.

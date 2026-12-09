@@ -82,8 +82,9 @@ class MyMLP(Module[[Tensor], Tensor]):
   `*variadic_args`. Either way, unflatten them with
   `self.kv_params.unflatten_kv_inputs(...)` (or `unflatten_basic_kv_tree()`
   for sliding plus global caches) and wrap each result with
-  `PagedCacheValues.from_upstream(...)`. `gemma3_modulev3/gemma3.py` shows
-  the registered form. On a multi-GPU mesh, pass
+  `PagedCacheValues.from_upstream(...)`. `gemma4_modulev3/modules.py` and
+  `gemma4_modulev3/gemma4.py` show the registered form, with sliding plus
+  global caches. On a multi-GPU mesh, pass
   `DeviceMapping.replicated(mesh)` as the mapping, not `tokens.mapping`:
   the tokens live on one device, and a cache wrapped with their mapping
   breaks on more than one GPU.

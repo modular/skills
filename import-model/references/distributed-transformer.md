@@ -45,7 +45,7 @@ attention/MLP shape.
 |-----------------------------|--------------------------------------------|----------------------------------|-----------------------------------------------------------------------------------------|
 | Single-GPU dense            | `llama3_modulev3`, `olmo3`                 | `.to(self.devices[0])`           | ≤30B BF16 typically, one GPU                                                            |
 | Single-GPU MoE              | `gpt_oss_modulev3`                         | `.to(self.devices[0])`           | MoE that fits on one GPU                                                                |
-| Multi-GPU TP (dense)        | `gemma3_modulev3`                          | 1-D `("tp",)`                    | 70B–200B dense across 2–8 GPUs                                                          |
+| Multi-GPU TP (dense)        | `gemma4_modulev3`                          | 1-D `("tp",)`                    | 70B–200B dense across 2–8 GPUs                                                          |
 | Multi-GPU TP (MoE)          | `deepseekV3_modulev3`                      | 1-D `("tp",)`                    | MoE where attention TP + uniform expert sharding works                                  |
 | Multi-GPU **DP + EP** (MoE) | `deepseekV3_modulev3`, `kimik2_5_modulev3` | 1-D `("dp",)` + `EPBatchManager` | Large MoE where data-parallel attention + expert-parallel MoE is the right partitioning |
 | MLA + MoE                   | `deepseekV3_modulev3`                      | `("tp",)` or `("dp",)`           | MLA latent-KV families                                                                  |
@@ -55,9 +55,9 @@ Set `multi_gpu_supported=True` in `arch.py` for a port that shards.
 ## The mesh
 
 The module is constructed inside `default_device(mesh)`, so every weight is
-created on the mesh. A registered port (`gemma3_modulev3`) gets this from the
+created on the mesh. A registered port (`gemma4_modulev3`) gets this from the
 framework, which builds a `("tp",)` mesh over the serving devices. The module
-reads it from `config.mesh` where it needs it. A pipeline model port builds
+reads it from `config.runtime.mesh` where it needs it. A pipeline model port builds
 the mesh in `model.py`. The axis name
 tells the parallel layers which mesh axis to shard over: `"tp"` for tensor
 parallelism, `"dp"` for data parallelism
@@ -86,7 +86,7 @@ can read `config.mesh`. It picks the `"dp"` axis name when
 The tokens arrive on one device, so their mapping isn't the mesh's. Wrap
 the KV cache inputs with `PagedCacheValues.from_upstream(kv,
 DeviceMapping.replicated(mesh))`, not with `tokens.mapping`, or the port
-breaks on more than one GPU (`gemma3_modulev3/gemma3.py`).
+breaks on more than one GPU (`gemma4_modulev3/gemma4.py`).
 
 ## Sharded layers
 
@@ -104,16 +104,17 @@ creates each shard on its device:
   dim=hidden_size)` from `max.nn.common_layers.embedding`.
 
 All of these live in `max.nn.common_layers.linear` unless noted.
-`gemma3_modulev3/layers/attention.py` is the reference for a TP attention
+`gemma4_modulev3/layers/attention.py` is the reference for a TP attention
 module.
 
 ## Collectives
 
 The sharding solver tracks each tensor's placement (`Replicated`, `Sharded`,
 `Partial`) and inserts the collective an op needs. In
-`gemma3_modulev3/layers/transformer_block.py`, the row-parallel attention
-output is a `Partial` sum, and the post-attention norm that consumes it
-inserts the all-reduce. The block's `forward()` has no explicit collective.
+`gemma4_modulev3/layers/transformer_block.py`, the row-parallel attention
+output is a `Partial` sum. RMSNorm isn't linear, so the block moves it to
+`Replicated` with `F.transfer_to()` before the post-attention norm, and the
+solver inserts the all-reduce.
 
 Call a collective directly when the port controls where the reduction
 happens:
@@ -121,7 +122,7 @@ happens:
 - `F.allreduce_sum(t)`: `Partial` → `Replicated`.
 - `F.reduce_scatter(t, scatter_axis=0)`: `Partial` → `Sharded`.
 - `F.allgather(t, tensor_axis=-1)`: `Sharded` → `Replicated` (tied LM head in
-  `gemma3_modulev3/gemma3.py`).
+  `gemma4_modulev3/gemma4.py`).
 - `F.transfer_to(t, mapping)`: any placement change.
 
 `deepseekV3_modulev3/layers/transformer_block.py` switches between these per
@@ -191,7 +192,7 @@ These failure modes are common on multi-GPU MoE ports:
 
 5. **RoPE tables on the mesh.** Move `freqs_cis` to the mesh before use
    (`rope.freqs_cis.cast(dtype).to(mesh)`, as
-   `Gemma3TextModel.prepare_freq_cis()` does). For NoPE layers, build an
+   `Gemma4TextModel.prepare_freq_cis()` does). For NoPE layers, build an
    identity table (cos=1, sin=0) next to the real one and select it per layer
    with the field HF's attention checks (``layer_types[i]`` or
    ``no_rope_layers[i]``, see

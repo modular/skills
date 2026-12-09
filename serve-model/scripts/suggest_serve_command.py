@@ -65,7 +65,7 @@ QUANT_METHOD_TO_ENCODING = {
 # one of these names silently overrides the built-in registration; on MAX
 # 26.5 and earlier the registration is refused outright.
 LIKELY_BUILTINS = {
-    "Gemma3ForCausalLM",
+    "Gemma4ForConditionalGeneration",
     "LlamaForCausalLM",
     "MistralForCausalLM",
     "Phi3ForCausalLM",
