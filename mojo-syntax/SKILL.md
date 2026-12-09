@@ -362,7 +362,7 @@ write `unsafe_alloc` / `unsafe_free` in new code; they are being removed.
 ```mojo
 from std.memory import Layout
 
-var x = List(length=n, fill_with=lambda (i: Int) -> Float32: Float32(i))
+var x = List[Float32](length=n, fill_with=lambda i: Float32(i))
 f(x)                     # an API that takes a Span
 g(x.unsafe_ptr(), n)     # an API that needs a pointer
 ctx.enqueue_copy(dev_buf, x)
@@ -375,7 +375,7 @@ _ = x^
 var a = alloc(Layout[Float32, alignment=.of_bytes[64]()](length=n))
 # SAFETY: The storage is fresh from `alloc`, so no element holds a value to
 # leak.
-_ = a.storage().unsafe_init_with(lambda (_i: Int) -> Float32: 0)
+_ = a.storage().unsafe_init_with(lambda _i: 0)
 var buf = a^.into_managed()  # frees itself after its last use, even on raise
 ```
 
@@ -744,11 +744,27 @@ def closure(i: Int) {mut count, imm ptr, var x}:  # captures: mut/imm/var
 
 vectorize[simd_width](size, closure)
 
-var inc = lambda (x: Int) -> Int: x + 1           # body is one expression
-filter(items, lambda (x: Int) {lo} -> Bool: x > lo)  # captures before `->`
+var inc = lambda (x: Int): x + 1                  # body is one expression
+filter(items, lambda x {lo}: x > lo)              # types come from `filter`
+filter(items, lambda x {lo} -> Bool: x > lo)      # captures before `->`
+apply[lambda x: x * 2]()                          # comptime: thin lambda
 ```
 
-A `lambda` without `-> T` returns `None`, so a body with a value is an error.
+Leave out lambda types the call site already gives. A lambda passed where a
+function type is expected (`def(...)` or `Some[def(...)]`) takes its missing
+parameter, argument, and result types from that type:
+
+- It declares as many parameters and arguments as the expected type, not
+  counting auto-parameterized ones (`Param[_]`).
+- A type you write must match the expected type exactly; no conversions.
+- Untyped arguments can drop the parentheses (`lambda x, y: x + y`). A bare
+  list can't hold types or effects: write `lambda (x) raises: ...`.
+
+With no expected type (`var f = lambda ...`), type every argument. The result
+type is the body's rvalue type, so a body that returns a non-copyable argument
+needs `.copy()`. A lambda body doesn't infer the caller's struct parameters:
+`List(length=n, fill_with=lambda i: Float32(i))` fails, so write
+`List[Float32](...)`.
 
 `imm` is default. `var x` is owned — transfer with `x^` at the use site.
 A closure with captures is a runtime value, so pass it as an argument
