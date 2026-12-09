@@ -104,8 +104,6 @@ multi-GPU serving:
 
 - `--data-parallel-degree`: replicate the model across devices.
 - `--ep-size`: expert-parallelism size for MoE (1, or total GPU count).
-- `--pipeline-role {prefill_and_decode|prefill_only|decode_only}`:
-  disaggregated prefill/decode across processes.
 
 ## Sliding window / RoPE
 
