@@ -445,6 +445,8 @@ Recent conversions of the same shape: `UMMAKind`, `MaskName` (see the
 kernel PRs applying this rule).
 
 ```mojo
+from std.builtin._enum import EnumLike
+
 # WRONG — Kind is a struct with FIRST/SECOND constants but no EnumLike
 if kind == Kind.FIRST:
     return 10
