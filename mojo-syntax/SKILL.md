@@ -266,9 +266,9 @@ import std.random
 ```
 
 Prelude auto-imports (no import needed): `Int`, `String`, `Bool`, `List`,
-`Dict`, `Optional`, `SIMD`, `Float32`, `Float64`, `UInt8`, `Pointer`, `alloc`,
-`Span`, `Error`, `DType`, `Writable`, `Writer`, `Copyable`, `Movable`,
-`Equatable`, `Hashable`, `rebind`, `print`, `range`, `len`, and more. `Layout`
+`Dict`, `Optional`, `SIMD`, `Float32`, `Float64`, `UInt8`, `Pointer`, `Span`,
+`Error`, `DType`, `Writable`, `Writer`, `Copyable`, `Movable`, `Equatable`,
+`Hashable`, `rebind`, `print`, `range`, `len`, and more. `alloc`, `Layout`
 and `dealloc` are **not** in the prelude — import them from `std.memory`.
 
 `rebind[TargetType](value)` reinterprets a value as a different type with the
@@ -360,7 +360,7 @@ write `unsafe_alloc` / `unsafe_free` in new code; they are being removed.
 | A type that owns heap storage                     | An `Allocation` field (below)                             |
 
 ```mojo
-from std.memory import Layout
+from std.memory import Layout, alloc
 
 var x = List[Float32](length=n, fill_with=lambda i: Float32(i))
 f(x)                     # an API that takes a Span
@@ -391,7 +391,7 @@ path — pass it to `dealloc`, or call `unsafe_leak()` to take ownership of the
 bare pointer:
 
 ```mojo
-from std.memory import Layout, dealloc
+from std.memory import Layout, alloc, dealloc
 
 var allocation = alloc(Layout[Int32](length=4))
 var ptr = allocation.unsafe_ptr()
