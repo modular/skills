@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # ===----------------------------------------------------------------------=== #
 # Copyright (c) 2026, Modular Inc. All rights reserved.
 #
@@ -11,49 +10,91 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 # ===----------------------------------------------------------------------=== #
-"""Generate a custom-arch port skeleton by subclassing a MAX donor architecture.
+"""Generate a custom-arch port skeleton by subclassing a ModuleV3 donor.
 
-Default mode (recommended): produces a small subclass skeleton (~30 lines per
-file) that inherits the donor's behavior and exposes the three deltas you
-typically need to override — config, graph, weight adapter. After scaffold,
-edit only the spots marked ``TODO`` for your model's actual divergences.
+Donors are the ModuleV3 architectures under ``max.pipelines.architectures``
+(``olmo3``, ``llama3_modulev3``, ``phi3_modulev3``, ...). List them with
+``list_native_archs.py --donors``.
 
-Legacy mode (``--full-copy``): copy every donor file verbatim and sed-rename
-slug/class references. Use only when the port truly needs a new graph (Gemma3,
-Llama4 — fundamentally different shape from any donor). Most ports do not.
+Default mode (recommended): produces a small subclass skeleton that inherits
+the donor's behavior and exposes the deltas a port typically overrides:
+
+- ``model_config.py``: the donor's config plus the port's novel HF fields.
+- ``<slug>.py``: the port's root ``max.nn.Module``, a subclass
+  of the donor's root module. Override ``__init__`` and ``forward()``.
+- ``weight_adapters.py``: delegates to the donor's safetensors adapter, or
+  to its weight rules when the donor loads through rules.
+- ``arch.py``: the registration, with the donor's serving settings.
+
+A donor that registers its modules by role (``gemma4_modulev3``) gives a
+port that does the same: ``arch.py`` sets
+``modules={GraphRole.DECODER: <Short>}``, the root module is constructed as
+``<Short>(config)`` and its ``forward`` takes ``DecoderInputs``, and there is
+no ``model.py``. A donor with a ModuleV3 pipeline model also gets
+``model.py``, the donor's pipeline model with ``_instantiate_module``
+building the port's root module.
+
+After scaffold, edit only the spots marked ``TODO`` for the deltas your
+model has.
+
+``--full-copy`` mode: copy every donor file verbatim and sed-rename
+slug/class references. Use it only when the port needs a module tree with a
+different shape from every donor (multi-tower models such as Llama4).
+Most ports don't.
 
 Usage:
-    pixi run python scaffold.py <HF_MODEL_ID> --start-from llama3 --output-dir <output_dir>/
-    pixi run python scaffold.py <HF_MODEL_ID> --start-from llama3 --output-dir <output_dir>/ --full-copy
+    pixi run python scaffold.py <HF_MODEL_ID> --start-from olmo3 --output-dir <output_dir>
+    pixi run python scaffold.py <HF_MODEL_ID> --start-from llama3_modulev3 --output-dir <output_dir>
+    pixi run python scaffold.py <HF_MODEL_ID> --start-from olmo3 --output-dir <output_dir> --full-copy
 """
 
 from __future__ import annotations
 
 import argparse
-import ast
-import re
+import shutil
+import subprocess
 import sys
-from dataclasses import dataclass
+import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 try:
+    from .donor import Donor, DonorError, load_donor
+    from .full_copy import export_architectures, write_full_copy
     from .hub_config import architecture_class, load_hub_config
-    from .max_arch_paths import _read_arch_name, find_arch_dir
+    from .max_arch_paths import find_arch_dir
+    from .templates import render_skeleton
 except ImportError:
     # Standalone invocation: `python /path/to/scaffold.py ...`
     sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from donor import (  # type: ignore[no-redef]
+        Donor,
+        DonorError,
+        load_donor,
+    )
+    from full_copy import (  # type: ignore[no-redef]
+        export_architectures,
+        write_full_copy,
+    )
     from hub_config import (  # type: ignore[no-redef]
         architecture_class,
         load_hub_config,
     )
-    from max_arch_paths import (  # type: ignore[no-redef]
-        _read_arch_name,
-        find_arch_dir,
-    )
+    from max_arch_paths import find_arch_dir  # type: ignore[no-redef]
+    from templates import render_skeleton  # type: ignore[no-redef]
 
 
 def slug_from_hf_id(hf_id: str) -> str:
-    return hf_id.split("/")[-1].lower().replace(".", "_").replace("-", "_")
+    """Dir and module name for the port, from the Hub repo id.
+
+    A repo name starting with a digit would make an invalid Python
+    identifier (``_arch`` import, ``<slug>.py`` module), so the slug gets
+    a ``_`` prefix.
+    """
+    slug = hf_id.split("/")[-1].lower().replace(".", "_").replace("-", "_")
+    if slug[0].isdigit():
+        slug = "_" + slug
+    return slug
 
 
 def short_name(arch_name: str) -> str:
@@ -74,270 +115,61 @@ def short_name(arch_name: str) -> str:
     return arch_name
 
 
-@dataclass(frozen=True)
-class DonorClasses:
-    graph: str
-    model: str
-    config: str
+def write_port(dst: Path, write: Callable[[Path], None]) -> None:
+    """Run ``write`` on a temporary sibling of ``dst``, then move it to ``dst``.
+
+    A failure partway through leaves no ``dst`` behind, so rerunning the
+    scaffold doesn't stop at "Output already exists".
+    """
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = Path(tempfile.mkdtemp(prefix=f".{dst.name}.", dir=dst.parent))
+    try:
+        write(tmp)
+        tmp.rename(dst)
+    except BaseException:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise
 
 
-_HELPER_SUFFIXES = (
-    "Inputs",
-    "Outputs",
-    "Mixin",
-    "Base",
-    "Layer",
-    "Block",
-    "Norm",
-    "Embedding",
-)
+def format_port(dst: Path) -> str | None:
+    """Format the port with ``ruff format``. Returns why it couldn't, if so.
 
-
-def introspect_donor(donor_dir: Path, donor_slug: str) -> DonorClasses:
-    """Find the donor's main graph / model / config class names via AST."""
-
-    def classes_in(path: Path) -> list[str]:
-        if not path.is_file():
-            return []
-        tree = ast.parse(path.read_text(encoding="utf-8", errors="replace"))
-        return [n.name for n in tree.body if isinstance(n, ast.ClassDef)]
-
-    def pick_graph(classes: list[str]) -> str | None:
-        # Drop helper classes; prefer one that matches the donor slug capitalization.
-        candidates = [c for c in classes if not c.endswith(_HELPER_SUFFIXES)]
-        return candidates[-1] if candidates else None
-
-    def pick_ending(classes: list[str], suffix: str) -> str | None:
-        # `Llama3ModelBase` ends in `Model` too; exclude `<X>Base` and `<X>Mixin`.
-        matches = [
-            c
-            for c in classes
-            if c.endswith(suffix) and not c.endswith(("Base", "Mixin"))
-        ]
-        return matches[-1] if matches else None
-
-    graph = pick_graph(classes_in(donor_dir / f"{donor_slug}.py"))
-    model = pick_ending(classes_in(donor_dir / "model.py"), "Model")
-    config = pick_ending(classes_in(donor_dir / "model_config.py"), "Config")
-
-    missing = [
-        name
-        for name, val in [
-            ("graph", graph),
-            ("model", model),
-            ("config", config),
-        ]
-        if not val
-    ]
-    if missing:
-        sys.exit(
-            f"Could not introspect donor classes in {donor_dir}: missing {missing}. "
-            f"Use --full-copy mode if the donor doesn't follow the standard layout."
+    Scaffolded bodies come from ``ast.unparse``, which writes each statement
+    on one line, so the port fails ``ruff format --check`` until formatted.
+    """
+    # Prefer the ruff installed next to this interpreter, the one the
+    # skill's pixi environment pins, over any other ruff on PATH.
+    beside = Path(sys.executable).parent / "ruff"
+    ruff = str(beside) if beside.is_file() else shutil.which("ruff")
+    if ruff is None:
+        return (
+            f"ruff is not installed, so the port is unformatted. Install it "
+            f"and run `ruff format {dst}` before the smoke gate."
         )
-    return DonorClasses(graph=graph, model=model, config=config)  # type: ignore[arg-type]
+    proc = subprocess.run(
+        [ruff, "format", "--quiet", str(dst)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return f"`ruff format {dst}` failed:\n{proc.stderr.strip()}"
+    return None
 
 
-# --- Subclass-skeleton templates -------------------------------------------------
+def serve_task_flag(donor: Donor) -> str:
+    """The ``--task`` flag ``max serve`` needs for a port of ``donor``.
 
-
-_GENERATED_HEADER = (
-    "# Generated by scaffold.py. Edit the TODOs as you discover deltas.\n"
-)
-
-
-def render_init(slug: str) -> str:
-    return f'''{_GENERATED_HEADER}"""Custom-arch entry point. ``max serve --custom-architectures <path>`` reads
-``ARCHITECTURES`` from this module.
-"""
-
-from .arch import {slug}_arch
-
-ARCHITECTURES = [{slug}_arch]
-'''
-
-
-def render_arch(*, slug: str, arch_name: str, short: str, hf_id: str) -> str:
-    return f'''{_GENERATED_HEADER}"""Registration for ``{arch_name}`` — subclasses {short}Model / {short}Config."""
-
-from max.graph.weights import WeightsFormat
-from max.interfaces import PipelineTask
-from max.pipelines.context import TextContext
-from max.pipelines.lib import SupportedArchitecture, TextTokenizer
-
-from . import weight_adapters
-from .model import {short}Model
-from .model_config import {short}Config
-
-{slug}_arch = SupportedArchitecture(
-    name="{arch_name}",
-    example_repo_ids=["{hf_id}"],
-    default_encoding="bfloat16",
-    supported_encodings={{"bfloat16"}},
-    pipeline_model={short}Model,
-    tokenizer=TextTokenizer,
-    context_type=TextContext,
-    rope_type="normal",  # TODO: "neox" / "longrope" / "none" if applicable
-    default_weights_format=WeightsFormat.safetensors,
-    weight_adapters={{
-        WeightsFormat.safetensors: weight_adapters.convert_safetensor_state_dict,
-    }},
-    task=PipelineTask.TEXT_GENERATION,
-    config={short}Config,
-)
-'''
-
-
-def render_config(
-    *, donor_slug: str, donor_classes: DonorClasses, short: str
-) -> str:
-    return f'''{_GENERATED_HEADER}"""Config for the {short} port.
-
-Inherits {donor_classes.config} from the {donor_slug} donor. Override
-``initialize_from_config`` only for config keys that don't exist on the
-donor (MuP scalars, custom RoPE fields, novel attention params, …).
-"""
-
-from __future__ import annotations
-
-from dataclasses import dataclass
-
-from max.pipelines.architectures.{donor_slug}.model_config import {donor_classes.config}
-
-
-@dataclass(kw_only=True)
-class {short}Config({donor_classes.config}):
-    @classmethod
-    def initialize_from_config(cls, pipeline_config, huggingface_config, model_config):
-        cfg = super().initialize_from_config(
-            pipeline_config, huggingface_config, model_config
-        )
-        # TODO: read novel HF config fields and set them on `cfg`. Examples:
-        #   cfg.embedding_multiplier = huggingface_config.scale_emb       # MuP
-        #   cfg.residual_multiplier = (
-        #       huggingface_config.scale_depth / huggingface_config.num_hidden_layers ** 0.5
-        #   )
-        #   cfg.logits_scaling = huggingface_config.hidden_size / huggingface_config.dim_model_base
-        return cfg
-'''
-
-
-def render_model(
-    *, donor_slug: str, donor_classes: DonorClasses, short: str
-) -> str:
-    return f'''{_GENERATED_HEADER}"""Pipeline model for the {short} port.
-
-Inherits {donor_classes.model} from the {donor_slug} donor. Override
-``_build_graph`` only if you need to swap in a custom graph class (most
-llama3-derived ports do, because ``{donor_classes.model}._build_graph``
-hardcodes the ``{donor_classes.graph}`` graph class).
-"""
-
-from __future__ import annotations
-
-from max.pipelines.architectures.{donor_slug}.model import {donor_classes.model}
-
-
-class {short}Model({donor_classes.model}):
-    # TODO: if your `<slug>.py` defines a custom graph class, override
-    # `_build_graph` here to instantiate it instead of {donor_classes.graph}.
-    # Otherwise the inherited behavior is fine.
-    pass
-'''
-
-
-def render_graph(
-    *, slug: str, donor_slug: str, donor_classes: DonorClasses, short: str
-) -> str:
-    return f'''{_GENERATED_HEADER}"""Graph for the {short} port.
-
-Inherits {donor_classes.graph} from the {donor_slug} donor. Override
-``__init__`` (or ``__call__``) for structural deltas (norm variants, RoPE
-tweaks, MuP scalars wired through {donor_classes.graph}'s constructor params).
-For a 1:1 port, no overrides are needed.
-"""
-
-from __future__ import annotations
-
-from max.pipelines.architectures.{donor_slug}.{donor_slug} import {donor_classes.graph}
-
-from .model_config import {short}Config
-
-
-class {short}({donor_classes.graph}):
-    def __init__(self, config: {short}Config) -> None:
-        super().__init__(config)
-        # TODO: apply structural deltas not covered by config-level overrides.
-'''
-
-
-def render_weight_adapter() -> str:
-    return f'''{_GENERATED_HEADER}"""Weight adapter. Default is a pass-through.
-
-If HF keys differ from the MAX-canonical names the donor expects, add
-rewrites here (see references/rename-weights.md).
-"""
-
-from __future__ import annotations
-
-from max.graph.weights import WeightData, Weights
-from max.pipelines.lib import PipelineConfig
-from transformers import AutoConfig
-
-
-def convert_safetensor_state_dict(
-    state_dict: dict[str, Weights],
-    huggingface_config: AutoConfig,
-    pipeline_config: PipelineConfig,
-    **unused_kwargs,
-) -> dict[str, WeightData]:
-    """Pass-through. Edit if HF keys do not match the donor's parameter names."""
-    # TODO: strip a common prefix or remap fused/unfused QKV here if needed.
-    return {{k: v.data() for k, v in state_dict.items()}}
-'''
-
-
-# --- Legacy copy-and-sed mode ----------------------------------------------------
-
-
-def rewrite_text(
-    text: str, from_slug: str, to_slug: str, to_arch_name: str
-) -> str:
-    text = re.sub(rf"\b{re.escape(from_slug)}\b", to_slug, text)
-    camel = "".join(p.capitalize() for p in from_slug.split("_"))
-    text = re.sub(rf"\b{re.escape(camel)}\b", to_arch_name, text)
-    return text
-
-
-def write_full_copy(
-    *,
-    src: Path,
-    dst: Path,
-    donor_slug: str,
-    slug: str,
-    arch_name: str,
-    donor_arch_name: str | None,
-) -> None:
-    print(f"Copying {src} -> {dst}  (--full-copy mode)")
-    for entry in src.iterdir():
-        if entry.is_dir() or entry.name.startswith("__pycache__"):
-            continue
-        if entry.suffix not in {".py", ".md", ".yaml", ".json", ".toml"}:
-            continue
-        new_name = entry.name
-        if entry.stem == donor_slug:
-            new_name = f"{slug}{entry.suffix}"
-        target = dst / new_name
-        text = entry.read_text()
-        text = rewrite_text(text, donor_slug, slug, arch_name)
-        if entry.name == "arch.py" and donor_arch_name and arch_name:
-            text = text.replace(
-                f'name="{donor_arch_name}"', f'name="{arch_name}"', 1
-            )
-        target.write_text(text)
-        print(f"  wrote {target.name}")
-
-
-# --- Main ------------------------------------------------------------------------
+    ``max serve`` picks text generation for an architecture name that more
+    than one task registers, such as ``Qwen3ForCausalLM``, so a port for
+    another task has to name its own.
+    """
+    task = donor.keywords.get("task")
+    expr = task.expr if task is not None else None
+    if expr is None or not expr.startswith("PipelineTask."):
+        return ""
+    name = expr.removeprefix("PipelineTask.")
+    return "" if name == "TEXT_GENERATION" else f" --task {name.lower()}"
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
@@ -345,7 +177,9 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--start-from",
         required=True,
-        help="Donor slug under max.pipelines.architectures (e.g. llama3, qwen3)",
+        help="ModuleV3 donor slug under max.pipelines.architectures "
+        "(e.g. olmo3, llama3_modulev3). List them with "
+        "list_native_archs.py --donors",
     )
     parser.add_argument(
         "--output-dir",
@@ -364,8 +198,9 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--full-copy",
         action="store_true",
-        help="Legacy: copy every donor file verbatim and sed-rename. "
-        "Use only if the port truly needs a new graph (Gemma3, Llama4 shapes).",
+        help="Copy every donor file verbatim and sed-rename. Use only if the "
+        "port needs a module tree no donor has (multi-tower shapes such as "
+        "Llama4).",
     )
 
 
@@ -375,100 +210,118 @@ def main(args: argparse.Namespace) -> int:
         arch_from_config = architecture_class(cfg)
     except ValueError:
         arch_from_config = None
-    if not arch_from_config and not args.arch_name:
+    arch_name: str | None = args.arch_name or arch_from_config
+    if not arch_name:
         sys.exit(
-            f"{args.hf_id} config.json has no architectures[0]; pass --arch-name explicitly."
+            f"{args.hf_id} config.json has no architectures[0]. Pass --arch-name explicitly."
         )
 
     slug = args.slug or slug_from_hf_id(args.hf_id)
-    arch_name = args.arch_name or arch_from_config
 
     src = find_arch_dir(args.start_from)
-    donor_arch_name = _read_arch_name(src / "arch.py")
     dst = args.output_dir / slug
     if dst.exists():
         sys.exit(f"Output already exists: {dst}")
+    try:
+        donor = load_donor(src)
+        if args.full_copy:
+            print(f"Copying {src} -> {dst}  (--full-copy mode)")
+            progress: list[str] = []
 
-    dst.mkdir(parents=True)
+            def write(tmp: Path) -> None:
+                copied = write_full_copy(
+                    donor=donor, dst=tmp, slug=slug, arch_name=arch_name
+                )
+                progress.extend(f"wrote {path}" for path in copied)
+                if export_architectures(tmp, arch_name):
+                    progress.append("added ARCHITECTURES to __init__.py")
 
-    if args.full_copy:
-        write_full_copy(
-            src=src,
-            dst=dst,
-            donor_slug=args.start_from,
-            slug=slug,
-            arch_name=arch_name,
-            donor_arch_name=donor_arch_name,
-        )
-    else:
-        donor_classes = introspect_donor(src, args.start_from)
-        short = short_name(arch_name)
-        files = {
-            "__init__.py": render_init(slug),
-            "arch.py": render_arch(
-                slug=slug, arch_name=arch_name, short=short, hf_id=args.hf_id
-            ),
-            "model_config.py": render_config(
-                donor_slug=args.start_from,
-                donor_classes=donor_classes,
-                short=short,
-            ),
-            "model.py": render_model(
-                donor_slug=args.start_from,
-                donor_classes=donor_classes,
-                short=short,
-            ),
-            f"{slug}.py": render_graph(
+            write_port(dst, write)
+            for line in progress:
+                print(f"  {line}")
+        else:
+            # Rendering resolves the donor's root module and config class,
+            # which raises DonorError for multi-module donors before
+            # anything is written.
+            skeleton = render_skeleton(
                 slug=slug,
-                donor_slug=args.start_from,
-                donor_classes=donor_classes,
-                short=short,
-            ),
-            "weight_adapters.py": render_weight_adapter(),
-        }
-        print(f"Scaffolding subclass skeleton at {dst}")
-        print(
-            f"  donor classes: graph={donor_classes.graph}, "
-            f"model={donor_classes.model}, config={donor_classes.config}"
-        )
-        for name, content in files.items():
-            (dst / name).write_text(content)
-            print(f"  wrote {name}")
+                short=short_name(arch_name),
+                arch_name=arch_name,
+                hf_id=args.hf_id,
+                donor=donor,
+            )
+
+            def write(tmp: Path) -> None:
+                for name, content in skeleton.files.items():
+                    (tmp / name).write_text(content)
+
+            write_port(dst, write)
+            print(f"Scaffolding subclass skeleton at {dst}")
+            model = "registered" if donor.registered else donor.model.name
+            print(
+                f"  donor classes: module={donor.module.name}, "
+                f"model={model}, config={donor.config.name}"
+            )
+            for name in skeleton.files:
+                print(f"  wrote {name}")
+            for warning in skeleton.warnings:
+                print(f"WARNING: {warning}", file=sys.stderr)
+    except DonorError as exc:
+        sys.exit(str(exc))
+
+    if (problem := format_port(dst)) is not None:
+        print(f"WARNING: {problem}", file=sys.stderr)
 
     print()
     print(f"Scaffold created at: {dst}")
     print()
     print("Next:")
     if args.full_copy:
-        print(f"  1. Open {dst}/model_config.py — wire every config.json key")
-        print(f"  2. Open {dst}/weight_adapters.py — map your checkpoint keys")
+        print(f"  1. Open {dst}/model_config.py: wire every config.json key")
+        print(f"  2. Open {dst}/weight_adapters.py: map your checkpoint keys")
+        module_file = dst / f"{slug}.py"
+        if module_file.is_file():
+            print(
+                f"  3. Open {module_file}: implement every delta in the "
+                f"root module's __init__ and forward()"
+            )
+        elif donor.registered:
+            print(
+                f"  3. The donor reuses another architecture's root module. "
+                f"Add {slug}.py with the port's Module and register it in "
+                f"{dst}/arch.py's modules="
+            )
+        else:
+            print(
+                f"  3. The donor reuses another architecture's root module. "
+                f"Add {slug}.py with the port's Module and build it in "
+                f"{dst}/model.py::_instantiate_module"
+            )
         print(
-            f"  3. Open {dst}/{slug}.py — implement every delta (not the donor graph)"
-        )
-        print(
-            f"  4. Open {dst}/arch.py — verify name={arch_name!r} and default_encoding"
+            f"  4. Open {dst}/arch.py: verify name={arch_name!r} and default_encoding"
         )
     else:
         print(
-            "  1. Inspect the HF reference modeling code; record deltas vs the donor."
+            "  1. Inspect the HF reference modeling code. Record deltas vs the donor."
+        )
+        hook = "finalize" if donor.registered else "from_donor"
+        print(
+            f"  2. Open {dst}/model_config.py: add novel HF fields and set them in {hook}"
         )
         print(
-            f"  2. Open {dst}/model_config.py — set novel HF fields in initialize_from_config"
+            f"  3. Open {dst}/{slug}.py: override __init__ / forward() for structural deltas"
         )
         print(
-            f"  3. Open {dst}/{slug}.py — override __init__ if structural deltas exist"
+            f"  4. Open {dst}/weight_adapters.py: add rewrites if HF keys differ"
         )
-        print(
-            f"  4. Open {dst}/weight_adapters.py — add rewrites if HF keys differ"
-        )
-        print(f"  5. Open {dst}/arch.py — verify rope_type, encoding, repo_ids")
+        print(f"  5. Open {dst}/arch.py: verify encoding, repo_ids")
     print()
-    print("Do not serve until the smoke gate passes.")
+    print("Don't serve until the smoke gate passes.")
     print(f"  port_dir: {dst.resolve()}")
     print("Then:")
     print(
         f"  pixi run max serve --model-path {args.hf_id} "
-        f"--custom-architectures {dst.resolve()}"
+        f"--custom-architectures {dst.resolve()}{serve_task_flag(donor)}"
     )
     return 0
 
