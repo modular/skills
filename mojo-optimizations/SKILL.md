@@ -161,7 +161,7 @@ unchecked accessors remove them for one hot loop:
 | ------------------------ | ------------ | ------------------------------------ |
 | `xs[i]` (`List`, `Span`) | Bounds check | Aborts out of range                  |
 | `xs.unsafe_get(i)`       | No check     | Checked under `-D ASSERT=all`        |
-| `ptr[unsafe_offset=i]`   | No check     | Raw `Pointer` from `xs.unsafe_ptr()` |
+| `ptr.unsafe_offset(i)[]` | No check     | Raw `Pointer` from `xs.unsafe_ptr()` |
 
 Removing the check also lets LLVM vectorize, unroll and hoist more freely,
 since the loop can no longer trap.
@@ -179,7 +179,9 @@ for i in range(len(states)):
 ```
 
 Prefer `unsafe_get` over a raw pointer: it keeps a debug check under
-`-D ASSERT=all`. Use `unsafe_ptr()` only for pointer arithmetic or SIMD loads.
+`-D ASSERT=all`. Use `unsafe_ptr()` only for pointer arithmetic or SIMD loads,
+and offset it with `.unsafe_offset(i)[]`, not `ptr[unsafe_offset=i]`, which is
+being removed.
 For strings, index bytes through `s.as_bytes()` (a `Span[Byte]`).
 
 **Separately, audit the loop for checks that are always true for the input
