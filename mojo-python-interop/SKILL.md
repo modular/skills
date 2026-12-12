@@ -148,13 +148,13 @@ var count = Int(py=data.get("count", PythonObject(0)))
 Mojo can build Python extension modules (`.so` files) via `PythonModuleBuilder`.
 The pattern:
 
-1. Define an `@export def PyInit_<module_name>() abi("C") -> PythonObject`
+1. Define an `@export def PyInit_<module_name>() abi(.c) -> PythonObject`
 2. Use `PythonModuleBuilder` to register functions, types, and methods
 3. Compile with `mojo build --emit shared-lib`
 4. Import from Python (or use `import mojo.importer` for auto-compilation)
 
 Calling convention: only `PyInit_<module>` needs `@export`, and it must be
-`abi("C")` because the CPython runtime calls it directly across the C boundary
+`abi(.c)` because the CPython runtime calls it directly across the C boundary
 (so it can't `raises` — catch errors and `abort` instead). Functions and
 methods you register with `def_function`/`def_method` are passed by reference
 and don't need `@export`; Mojo wraps them in a C trampoline that calls them
@@ -169,7 +169,7 @@ from std.python import PythonObject
 from std.python.bindings import PythonModuleBuilder
 
 @export
-def PyInit_my_module() abi("C") -> PythonObject:
+def PyInit_my_module() abi(.c) -> PythonObject:
     try:
         var m = PythonModuleBuilder("my_module")
         m.def_function[add]("add")
@@ -212,13 +212,13 @@ struct Counter(Defaultable, Movable, Writable):
         self_ptr[].count += 1
         return PythonObject(self_ptr[].count)
 
-    # Auto-downcast alternative: first arg is UnsafePointer[Self, MutAnyOrigin]
+    # Auto-downcast alternative: `def_method` fixes this first argument's type
     @staticmethod
-    def get_count(self_ptr: UnsafePointer[Self, MutAnyOrigin]) -> PythonObject:
+    def get_count(self_ptr: Pointer[Self, MutUnsafeAnyOrigin]) -> PythonObject:
         return PythonObject(self_ptr[].count)
 
 @export
-def PyInit_counter_module() abi("C") -> PythonObject:
+def PyInit_counter_module() abi(.c) -> PythonObject:
     try:
         var m = PythonModuleBuilder("counter_module")
         _ = (
@@ -237,19 +237,22 @@ def PyInit_counter_module() abi("C") -> PythonObject:
 | Pattern         | First parameter                               | Use when                     |
 |-----------------|-----------------------------------------------|------------------------------|
 | Manual downcast | `py_self: PythonObject`                       | Need raw PythonObject access |
-| Auto downcast   | `self_ptr: UnsafePointer[Self, MutAnyOrigin]` | Simpler, direct field access |
+| Auto downcast   | `self_ptr: Pointer[Self, MutUnsafeAnyOrigin]` | Simpler, direct field access |
+
+`def_method` requires exactly the auto-downcast type, so copy it as is.
+Anywhere else, never write an any-origin (see the `mojo-syntax` skill).
 
 Both are registered with `.def_method[Type.method]("name")`.
 
 ### Kwargs support
 
 ```mojo
-from std.collections import OwnedKwargsDict
+from std.collections import StringDict
 
 # In a method:
 @staticmethod
 def config(
-    py_self: PythonObject, kwargs: OwnedKwargsDict[PythonObject]
+    py_self: PythonObject, kwargs: StringDict[PythonObject]
 ) raises -> PythonObject:
     for entry in kwargs.items():
         print(entry.key, "=", entry.value)
@@ -262,8 +265,8 @@ Use `mojo.importer` — it auto-compiles `.mojo` files and caches results in
 `__mojocache__/`:
 
 ```python
-import mojo.importer       # enables Mojo imports
-import my_module           # auto-compiles my_module.mojo
+import mojo.importer  # enables Mojo imports
+import my_module  # auto-compiles my_module.mojo
 
 print(my_module.add(1, 2))
 ```

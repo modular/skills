@@ -1,6 +1,6 @@
 ---
 name: mojo-syntax
-description: Help to write Mojo code using current syntax and conventions. Always use this skill when writing any Mojo code, including when other Mojo-specific skills (e.g., mojo-gpu-fundamentals) also apply. Use when writing Mojo code, translating projects to Mojo, or otherwise generating Mojo. Use this skill to overcome misconceptions with how Mojo is written.
+description: Help to write Mojo code using current syntax and conventions. Always use this skill when writing any Mojo code, including when other Mojo-specific skills (e.g., mojo-gpu-fundamentals) also apply. Use when writing or reviewing Mojo code, translating projects to Mojo, or otherwise generating Mojo. Use this skill to overcome misconceptions with how Mojo is written.
 ---
 
 <!-- EDITORIAL GUIDELINES FOR THIS SKILL FILE
@@ -26,6 +26,15 @@ compile.**
 This skill specifically works on the latest Mojo, and stable versions may differ
 slightly in functionality.
 
+Compiling isn't the bar for review. Before submitting or reviewing Mojo, check
+the diff against [idiomatic-mojo.md](references/idiomatic-mojo.md): the style
+rules code reviewers flag most often (open-coded helpers, pointer and tensor
+arguments that aren't `ImmPointer[T, _]` / `MutPointer[T, _]`, redundant
+casts, over-specified parameters, `IndexList` instead of tuples, missing
+`comptime`, unneeded `rebind`, single-vendor gates on generic kernels, `alloc`
+where a `List` will do). Then check it against every section of the
+[Mojo style guide](https://github.com/modular/modular/blob/main/Mojo/docs/contributing/stdlib/code-style.md).
+
 ## Removed syntax — DO NOT generate these
 
 | Removed                                          | Replacement                                                                      |
@@ -34,12 +43,13 @@ slightly in functionality.
 | `@parameter if` / `@parameter for`               | `comptime if` / `comptime for`                                                   |
 | `fn`                                             | `def` (see below)                                                                |
 | `let x = ...`                                    | `var x = ...` (no `let` keyword)                                                 |
-| `borrowed`                                       | `read` (implicit default — rarely written)                                       |
+| `borrowed`                                       | `imm` (implicit default — rarely written)                                        |
+| `read` (convention / capture)                    | `imm` (deprecated synonym; the compiler warns with a fixit)                      |
 | `inout`                                          | `mut`                                                                            |
 | `owned`                                          | `var` (as argument convention)                                                   |
 | `inout self` in `__init__`                       | `out self`                                                                       |
 | `__copyinit__(inout self, existing: Self)`       | `__init__(out self, *, copy: Self)`                                              |
-| `__moveinit__(inout self, owned existing: Self)` | `__init__(out self, *, deinit take: Self)`                                       |
+| `__moveinit__(inout self, owned existing: Self)` | `__init__(out self, *, deinit move: Self)`                                       |
 | `@value` decorator                               | `@fieldwise_init` + explicit trait conformance                                   |
 | `@register_passable("trivial")`                  | `TrivialRegisterPassable` trait                                                  |
 | `@register_passable`                             | `RegisterPassable` trait                                                         |
@@ -49,35 +59,65 @@ slightly in functionality.
 | `from sys import ...`                            | `from std.sys import ...`                                                        |
 | `from os import ...`                             | `from std.os import ...`                                                         |
 | `from pathlib import ...`                        | `from std.pathlib import ...`                                                    |
-| `s[i]`                                           | `s[byte=i]` — returns `StringSlice`; wrap in `String()` if needed                |
+| `s[i]`                                           | `s[byte=i]` — returns `StringSpan`; wrap in `String()` if needed                 |
 | `s[0:10]`, `s[:5]`                               | No slice syntax on String — use `s.codepoint_slices()` or Python FFI             |
 | `constrained(cond, msg)`                         | `comptime assert cond, msg`                                                      |
 | `DynamicVector[T]`                               | `List[T]`                                                                        |
-| `InlinedFixedVector[T, N]`                       | `InlineArray[T, N]`                                                              |
-| `Tensor[T]`                                      | Not in stdlib (use SIMD, List, UnsafePointer)                                    |
-| `escaping` closures                              | Unified closures (`def(...) -> T`, captures in `{}`); `capturing[_]` still valid |
+| `InlinedFixedVector[T, N]`                       | `Array[T, N]`                                                                    |
+| `Tensor[T]`                                      | Not in stdlib (use SIMD, List, Pointer)                                          |
+| `UnsafePointer[T, O]`                            | `Pointer[T, O]`                                                                  |
+| `MutUnsafePointer` / `ImmUnsafePointer`          | `MutPointer` / `ImmPointer`                                                      |
+| `OptionalUnsafePointer`, `OptionalPointer`       | `Optional[Pointer[T, origin]]` (also `Optional[MutPointer[...]]` / `ImmPointer`) |
+| `escaping` closures                              | Unified closures (`def(...) -> T`, captures in `{}`)                             |
+| `capturing`, `@__parameter`, `@__copy_capture`   | Capture list `{imm}` / `{var x}` / `{mut x}`; pass the closure as a value        |
+| `__del__(deinit self)`                           | `__deinit__(deinit self)`                                                        |
+
+## `var` is required for every new declaration
+
+Declaring a variable with bare assignment (`x = 5` with no prior `var`) is
+**not valid** — it is a compile error. This applies only to introducing a new
+variable; reassigning an already-declared variable (`x = 6`) needs no `var`.
+
+This means a variable assigned only inside conditional branches must be
+predeclared with a type before the branch:
+
+```mojo
+# WRONG — no prior `var`, so this doesn't declare `x`
+if cond:
+    x = 1
+else:
+    x = 2
+
+# CORRECT — declare with a type first, then assign in each branch
+var x: Int
+if cond:
+    x = 1
+else:
+    x = 2
+```
 
 ## `def` is the only function keyword
 
-`fn` is deprecated and being removed. `def` does **not** imply `raises`.
-**Always** add `raises` explicitly when needed — omitting it is a warning today,
-error soon:
+`fn` was **removed** and is now a hard parse error — no valid use of `fn`
+remains. Your training predates this, so you will reach for `fn` by reflex; that
+reflex is always wrong. Write **every** function, method, and nested function as
+`def`, without exception.
+
+## Mojo functions that raise must be marked as such
+
+Mojo functions do **not** imply `raises`. Add `raises` to any function that can
+raise, directly or by calling a raising function. Omitting it is a **compile
+error**, not a warning.
 
 ```mojo
-def compute(x: Int) -> Int:              # non-raising (compiler enforced)
-    return x * 2
-
-def load(path: String) raises -> String: # explicitly raising
+def load(path: String) raises -> String:  # raises goes before the `->`
     return open(path).read()
 
-def main() raises:                       # main usually raises → def raises
+def main() raises:                         # main usually raises
     ...
 ```
 
-Note: existing stdlib code still uses `fn` during migration. New code should
-always use `def`.
-
-## `comptime` replaces `alias` and `@parameter`
+## `comptime` replaces `alias` and `@parameter if`/`for`
 
 ```mojo
 comptime N = 1024                            # compile-time constant
@@ -103,7 +143,8 @@ struct MyStruct:
 
 ## Argument conventions
 
-Default is `read` (immutable borrow, never written explicitly). The others:
+Default is `imm` (immutable borrow, rarely written explicitly; `read` is a
+deprecated synonym — the compiler warns and suggests `imm`). The others:
 
 ```mojo
 def __init__(out self, var value: String):   # out = uninitialized output; var = owned
@@ -113,11 +154,18 @@ def view(ref self) -> ref[self] Self.T:       # ref = reference with origin
 def view2[origin: Origin, //](ref[origin] self) -> ...:           # ref[origin] = explicit origin
 ```
 
-`ref`, `mut`, `out`, `deinit`, `read`, `var` are reserved and **cannot be used
-as identifiers** — neither as parameter names (`def cmp(got: T, ref: T)` →
-`"error: expected argument name"`) nor as local `var` names
-(`var ref = ...` → `"unexpected token in expression"`). Rename
+`var` and `ref` are hard keywords and **cannot be used as identifiers** at all
+(`var ref = ...` → `"unexpected token in expression"`). The convention words
+`imm`, `read`, `mut`, `out`, `deinit` are soft keywords: fine as local variable
+or `[...]` parameter names, but invalid as argument names
+(`def cmp(got: T, imm: T)` → `"error: expected argument name"`). Rename
 (`expected`, `reference`, etc.).
+
+## Pointer and tensor arguments: origin `_`, `Imm` unless written
+
+Follow the [pointer and tensor argument rules](references/idiomatic-mojo.md)
+for signatures and call sites. See [Origin system](#origin-system) for
+cases that require a concrete origin.
 
 ## Lifecycle methods
 
@@ -130,13 +178,13 @@ def __init__(out self, x: Int):
 def __init__(out self, *, copy: Self):
     self.data = copy.data
 
-# Move constructor (keyword-only `deinit take` arg)
-def __init__(out self, *, deinit take: Self):
-    self.data = take.data^
+# Move constructor (keyword-only `deinit move` arg)
+def __init__(out self, *, deinit move: Self):
+    self.data = move.data^
 
 # Destructor
-def __del__(deinit self):
-    self.ptr.free()
+def __deinit__(deinit self):
+    dealloc(self.allocation^)
 ```
 
 To copy: `var b = a.copy()` (provided by `Copyable` trait).
@@ -218,9 +266,10 @@ import std.random
 ```
 
 Prelude auto-imports (no import needed): `Int`, `String`, `Bool`, `List`,
-`Dict`, `Optional`, `SIMD`, `Float32`, `Float64`, `UInt8`, `Pointer`,
-`UnsafePointer`, `Span`, `Error`, `DType`, `Writable`, `Writer`, `Copyable`,
-`Movable`, `Equatable`, `Hashable`, `rebind`, `print`, `range`, `len`, and more.
+`Dict`, `Optional`, `SIMD`, `Float32`, `Float64`, `UInt8`, `Pointer`, `Span`,
+`Error`, `DType`, `Writable`, `Writer`, `Copyable`, `Movable`, `Equatable`,
+`Hashable`, `rebind`, `print`, `range`, `len`, and more. `alloc`, `Layout`
+and `dealloc` are **not** in the prelude — import them from `std.memory`.
 
 `rebind[TargetType](value)` reinterprets a value as a different type with the
 same in-memory representation. Useful when compile-time type expressions are
@@ -249,7 +298,7 @@ struct MyType(Writable):
 - `Some[Writer]` — builtin existential type (not `Writer` directly)
 - Both methods have **default implementations** via reflection if all fields are
   `Writable` — simple structs need not implement them
-- Convert to `String` with `String.write(value)`, not `str(value)`
+- Convert to `String` with `String(value)`, not `str(value)`
 
 ## Iterator protocol
 
@@ -272,30 +321,114 @@ For-in: `for item in col:` (immutable) / `for ref item in col:` (mutable).
 
 ## Memory and pointer types
 
-| Type                            | Use                                                                    |
-|---------------------------------|------------------------------------------------------------------------|
-| `Pointer[T, mut=M, origin=O]`   | Safe, non-nullable. Deref with `p[]`.                                  |
-| `alloc[T](n)` / `UnsafePointer` | Free function `alloc[T](count)` → `UnsafePointer`. `.free()` required. |
-| `Span(list)`                    | Non-owning contiguous view.                                            |
-| `OwnedPointer[T]`               | Unique ownership (like Rust `Box`).                                    |
-| `ArcPointer[T]`                 | Reference-counted shared ownership.                                    |
+| Type                                    | Use                                                      |
+|-----------------------------------------|----------------------------------------------------------|
+| `Pointer[T, mut=M, origin=O]`           | Safe, non-nullable. Deref with `p[]`.                    |
+| `MutPointer[T, O]` / `ImmPointer[T, O]` | `Pointer` with `mut` fixed. Write these in signatures.   |
+| `Optional[Pointer[T, O]]`               | Nullable pointer; `None` is the null niche.              |
+| `Allocation[T]`                         | Owning handle returned by `alloc`. Explicitly destroyed. |
+| `Span(list)`                            | Non-owning contiguous view.                              |
+| `OwnedPointer[T]`                       | Unique ownership (like Rust `Box`).                      |
+| `ArcPointer[T]`                         | Reference-counted shared ownership.                      |
 
-`UnsafePointer` has an `origin` parameter that must be specified for struct
-fields. Use `MutUntrackedOrigin` for owned heap data (this is what stdlib
-`ArcPointer` uses):
+`UnsafePointer` and the other legacy pointer aliases were **removed** and are
+hard errors (see the table at the top). Most of the pointer API was renamed
+alongside them; those old spellings still compile but warn:
+
+| Deprecated                | Replacement                             |
+|---------------------------|-----------------------------------------|
+| `alloc[T](n)`             | `alloc(Layout[T](length=n))`             |
+| `p.free()`                | `dealloc(allocation^)`                  |
+| `p[i]`                    | `p[unsafe_offset=i]`                    |
+| `p + i`                   | `p.unsafe_offset(i)`                    |
+| `p += i`                  | `p = p.unsafe_offset(i)`                |
+| `p.load()` / `p.store(v)` | `p.unsafe_load()` / `p.unsafe_store(v)` |
+| `p.init_pointee_move(v)`  | `p.unsafe_write(v)`                     |
+| `p.init_pointee_copy(v)`  | `p.unsafe_write(copy=v)`                |
+
+### Heap buffers: `List` first
+
+A buffer that one function owns is a `List`, not `alloc` + `dealloc`. Never
+write `unsafe_alloc` / `unsafe_free` in new code; they are being removed.
+
+| Need                                              | Use                                                       |
+|---------------------------------------------------|-----------------------------------------------------------|
+| A buffer one function owns (test, bench, scratch) | `List(length=n, fill=v)` or `List(length=n, fill_with=f)` |
+| A small fixed size                                | `Array[T, N](fill=v)`                                     |
+| The host side of a device copy                    | `ctx.enqueue_create_host_buffer[dt](n)`, or a `List`      |
+| Stricter alignment than `T`'s own                 | `alloc` with an aligned `Layout`, then `into_managed()`   |
+| A type that owns heap storage                     | An `Allocation` field (below)                             |
 
 ```mojo
-# Struct field — specify origin explicitly
-var _ptr: UnsafePointer[Self.T, MutUntrackedOrigin]
+from std.memory import Layout, alloc
 
-# Allocate with alloc[]
-def __init__(out self, size: Int):
-    self._ptr = alloc[Self.T](size)
+var x = List[Float32](length=n, fill_with=lambda i: Float32(i))
+f(x)                     # an API that takes a Span
+g(x.unsafe_ptr(), n)     # an API that needs a pointer
+ctx.enqueue_copy(dev_buf, x)
+ctx.synchronize()
+# This list's last use is an async copy; keep it alive past the sync.
+_ = x^
+
+# Aligned: a live `Allocation` can't cross a call that raises, so finish
+# initializing and call `into_managed()` before the next raising call.
+var a = alloc(Layout[Float32, alignment=.of_bytes[64]()](length=n))
+# SAFETY: The storage is fresh from `alloc`, so no element holds a value to
+# leak.
+_ = a.storage().unsafe_init_with(lambda _i: 0)
+var buf = a^.into_managed()  # frees itself after its last use, even on raise
 ```
 
-`UnsafePointer` is **non-null by design** — null default constructor and
-`__bool__` are deprecated. For nullable storage, use
-`Optional[UnsafePointer[...]]` (same layout; `None` is the null niche).
+Mojo destroys a list after its last use, not at the end of its scope. Keep it
+alive (`_ = x^`, with a comment saying why) past the sync or launch when an
+async copy reads it after its last use, or when its address escapes untracked
+(`Int(ptr)`, an untracked-origin field or cast). `ManagedAllocation` is not
+re-exported by `std.memory`; import it from `std.memory.alloc`.
+
+When you do need `alloc`, `alloc(Layout[T](length=n))` returns an
+`Allocation[T]`, a linear type the compiler forces you to dispose of on every
+path — pass it to `dealloc`, or call `unsafe_leak()` to take ownership of the
+bare pointer:
+
+```mojo
+from std.memory import Layout, alloc, dealloc
+
+var allocation = alloc(Layout[Int32](length=4))
+var ptr = allocation.unsafe_ptr()
+ptr.unsafe_write(Int32(1))
+ptr.unsafe_offset(1).unsafe_write(Int32(2))
+dealloc(allocation^)
+```
+
+A struct that owns heap storage should hold the `Allocation`, not a leaked
+pointer. The compiler then enforces disposal on every path, and `dealloc`
+gets the `Layout` it needs:
+
+```mojo
+from std.memory import Layout, Allocation, alloc, dealloc
+
+struct Buffer[T: AnyType]:
+    var _alloc: Allocation[Self.T]
+
+    def __init__(out self, size: Int):
+        self._alloc = alloc(Layout[Self.T](length=size))
+
+    def __deinit__(deinit self):
+        dealloc(self._alloc^)
+```
+
+Get at the storage with `self._alloc.unsafe_ptr()`, whose origin is tied to the
+allocation. Don't substitute `Pointer.unsafe_free()`: it bypasses the `Layout`,
+and for zero-sized `T` it frees the dangling sentinel that `alloc` returns.
+
+A container that already tracks its own capacity may instead store a
+`ThinAllocation` and supply the `Layout` again at `dealloc` time. That is
+what `List` does; it is an optimization, not the default shape.
+
+`Pointer` is **non-null by design** — `Bool(p)` is unavailable, not merely
+deprecated. For nullable storage, use `Optional[Pointer[T, origin]]` (same
+layout; `None` is the null niche). An `_` origin nested inside it, as in
+`Optional[MutPointer[T, _]]`, makes the function generic over the origin.
 
 ## Origin system (not "lifetime")
 
@@ -305,9 +438,38 @@ Mojo tracks reference provenance with **origins**, not "lifetimes":
 struct Span[mut: Bool, //, T: AnyType, origin: Origin[mut=mut]]: ...
 ```
 
-Key types: `Origin`, `MutOrigin`, `ImmutOrigin`, `MutAnyOrigin`,
-`ImmutAnyOrigin`, `MutUntrackedOrigin`, `ImmutUntrackedOrigin`,
-`StaticConstantOrigin`. Use `origin_of(value)` to get a value's origin.
+Key types: `Origin`, `MutOrigin`, `ImmOrigin`, `MutUntrackedOrigin`,
+`ImmUntrackedOrigin`, `ImmStaticOrigin`. Use `origin_of(value)` to get a
+value's origin.
+
+**Never write `AnyOrigin` or `UnsafeAnyOrigin`** in any spelling
+(`MutAnyOrigin`, `ImmAnyOrigin`, `MutUnsafeAnyOrigin`, ...) unless an API's
+function type demands it, and never call `.as_unsafe_any_origin()`. They are
+an unsafe escape hatch slated for removal: they turn off exclusivity checking
+and keep every value in scope alive. Function arguments take `_` (see Pointer
+and tensor arguments). Where `_` can't be used, name a concrete origin, the
+`Imm` form for data that is only read:
+
+| Case                                              | Origin                                                                          |
+|---------------------------------------------------|---------------------------------------------------------------------------------|
+| GPU kernel passed to `enqueue_function` (no `_`)  | `MutUntrackedOrigin` outputs, `ImmUntrackedOrigin` inputs; helpers take `_`     |
+| Nested pointer (`_` inside `_` is rejected)       | Inferred param: `def f[o: ImmOrigin](p: ImmPointer[ImmPointer[T, o], _])`       |
+| Struct field borrowing a Mojo value               | An `origin` struct parameter                                                    |
+| Non-owning struct field into heap/device/C memory | `MutUntrackedOrigin` / `ImmUntrackedOrigin`                                     |
+| A function type an API fixes                      | The API's type exactly, e.g. `def_method`'s `Pointer[Self, MutUnsafeAnyOrigin]` |
+
+Replacing AnyOrigin can expose a latent lifetime bug: wrong results, usually
+no crash. A live any-origin value keeps every value in scope alive, so code
+that hides a pointer to `x` from the checker (stored in an any- or
+untracked-origin field, laundered through `unsafe_from_address=Int(...)`, or
+cast with `.as_unsafe_any_origin()`) only worked by accident. Once origins are
+threaded through, `x` is destroyed after its last *visible* use. Confirm with
+`_ = x` after the real last use; fix by tying the pointer (origin parameter on
+the struct, `Pointer(to=x)` with no cast), never by restoring AnyOrigin or
+switching to an untracked origin. Origins don't reorder loads or stores, so
+don't blame aliasing. The one codegen effect is mutability: on GPU, loads
+through an `ImmPointer` or immutable `TileTensor` are invariant by default, so
+don't read memory other threads rewrite through one.
 
 ## Testing
 
@@ -347,10 +509,16 @@ for key in my_dict:
 var nums = List[Int](1, 2, 3)
 
 # CORRECT — bracket literals
-var nums = [1, 2, 3]                              # List[Int]
+var nums: List = [1, 2, 3]                        # List[Int]; element type inferred
 var nums: List[Float32] = [1.0, 2.0, 3.0]         # explicit element type
+var fixed = [1, 2, 3]                             # Array[Int, 3]: fixed size, no append
+var evens = [x * 2 for x in range(3)]             # comprehension: List[Int]
 var scores = {"alice": 95, "bob": 87}              # Dict[String, Int]
 ```
+
+An unannotated list literal is an `Array`, and an unannotated `[]` is an
+error. A `List` parameter or return type gives the same context as an
+annotation.
 
 `List[T]` rejects negative indices at compile time — use `lst[len(lst) - 1]`,
 not `lst[-1]`. (Library types may still support it.)
@@ -362,7 +530,7 @@ non-copyable arm, indexing the variant copies it — use the typed-arm subscript
 
 ```mojo
 # WRONG — `values[i]` implicitly copies the Variant
-var x = values[i].take[T]()          # ERROR: cannot implicitly copy
+var x = values[i].unwrap[T]()    # ERROR: cannot implicitly copy
 
 # CORRECT — `values[i][T]` returns a ref to the inner value
 var x = values[i][T].copy()          # or `^` to transfer
@@ -370,16 +538,45 @@ var x = values[i][T].copy()          # or `^` to transfer
 
 ## Common decorators
 
-| Decorator                                      | Purpose                               |
-|------------------------------------------------|---------------------------------------|
-| `@fieldwise_init`                              | Generate fieldwise constructor        |
-| `@implicit`                                    | Allow implicit conversion             |
-| `@always_inline` / `@always_inline("nodebug")` | Force inline                          |
-| `@no_inline`                                   | Prevent inline                        |
-| `@staticmethod`                                | Static method                         |
-| `@deprecated("msg")`                           | Deprecation warning                   |
-| `@doc_hidden`                                  | Hide from docs                        |
-| `@explicit_destroy`                            | Linear type (no implicit destruction) |
+| Decorator                                        | Purpose                                 |
+|--------------------------------------------------|-----------------------------------------|
+| `@fieldwise_init`                                | Generate fieldwise constructor          |
+| `@implicit`                                      | Allow implicit conversion               |
+| `@inline(.always)` / `@inline(.nodebug)`         | Force inline                            |
+| `@inline(.never)`                                | Prevent inline                          |
+| `@staticmethod`                                  | Static method                           |
+| `@deprecated("msg")`                             | Deprecation warning                     |
+| `@doc_hidden`                                    | Hide from docs                          |
+| `@explicit_destroy("msg")` (deprecated)          | Add `else "msg"` to the `Deinitable` conformance: `not Deinitable else "msg"`, `Deinitable where cond else "msg"` |
+
+## Contextual member references — prefer `.member`
+
+Where the expected type is already known, write `.member` instead of
+`Type.member`; the compiler rewrites it to `Type.member`. Idiomatic
+throughout the codebase for `DType` and `AddressSpace`:
+
+```mojo
+var v = SIMD[.float32, 4](1.0, 2.0, 3.0, 4.0)     # not SIMD[DType.float32, 4]
+comptime if dtype == .bfloat16: ...                # `__eq__` arg supplies context
+v.cast[.float32]()
+ctx.enqueue_create_buffer[.int32](num_rows)
+unsafe_stack_allocation[1, Int32, address_space=.shared]()
+
+def f[dtype: DType = .float32](x: TileTensor[.bfloat16, L, _]): ...
+```
+
+Works for any type's `comptime` aliases and static methods, including chains
+(`.red.opacity(0.5)`) and typed collection literals (`List[Color] = [.red]`).
+The context comes from a declared `var`/`ref` type, a call-argument type, a
+`return` destination, or a typed collection literal's element type. With none
+of those, qualify the name:
+
+| No contextual type            | Must write                                             |
+|-------------------------------|--------------------------------------------------------|
+| Unannotated binding           | `comptime t = DType.float32` (or annotate `t: DType`)  |
+| Overloaded callee             | `size_of[DType.float32]()` — overloads aren't searched |
+| Bare tuple literal            | `dtype in (DType.bfloat16, DType.float16)`             |
+| Type position                 | `.Foo` where a *type* is expected is an error          |
 
 ## Numeric conversions — must be explicit
 
@@ -396,19 +593,19 @@ context:
 ```mojo
 var a: Float32 = 0.5              # literal becomes Float32
 var b = Float32(x) * 0.003921    # literal adapts — no wrapping needed
-var v = SIMD[DType.float32, 4](1.0, 2.0, 3.0, 4.0)  # literals adapt
+var v = SIMD[.float32, 4](1.0, 2.0, 3.0, 4.0)  # literals adapt
 ```
 
 ## SIMD operations
 
 ```mojo
 # Construction and lane access
-var v = SIMD[DType.float32, 4](1.0, 2.0, 3.0, 4.0)
-v[0]                              # read lane → Scalar[DType.float32]
+var v = SIMD[.float32, 4](1.0, 2.0, 3.0, 4.0)
+v[0]                              # read lane → Scalar[.float32]
 v[0] = 5.0                        # write lane
 
 # Type cast
-v.cast[DType.uint32]()            # element-wise → SIMD[DType.uint32, 4]
+v.cast[.uint32]()                 # element-wise → SIMD[.uint32, 4]
 
 # Clamp (method)
 v.clamp(0.0, 1.0)                 # element-wise clamp to [lower, upper]
@@ -419,7 +616,8 @@ min(a, b)                          # element-wise min (same-type SIMD args)
 max(a, b)                          # element-wise max
 
 # Element-wise ternary via bool SIMD
-var mask = (v > 0.0)              # SIMD[DType.bool, 4]
+var mask = v.gt(0.0)              # SIMD[.bool, 4] — `v > 0.0` is
+                                  # Scalar-only and fails to compile
 mask.select(true_case, false_case) # picks per-lane
 
 # Reductions
@@ -439,8 +637,8 @@ auto-imported and need no import statement.
 Byte indexing requires keyword syntax: `s[byte=idx]` (not `s[idx]`). `len(s)` is
 deprecated on `String` — use `s.byte_length()` or `s.count_codepoints()`.
 
-`split`, `removeprefix`, `removesuffix` return `StringSlice` (or
-`List[StringSlice]`) viewing the source — wrap with `String(...)` to
+`split`, `removeprefix`, `removesuffix` return `StringSpan` (or
+`List[StringSpan]`) viewing the source — wrap with `String(...)` to
 materialize an owned `String`.
 
 ### String indexing (common error)
@@ -451,7 +649,7 @@ var ch = s[0]
 var sub = s[0:10]
 
 # CORRECT — byte-level access
-var ch = s[byte=0]              # returns StringSlice
+var ch = s[byte=0]              # returns StringSpan
 var ch_str = String(s[byte=0])  # if you need a String
 
 # CORRECT — iterate codepoints for truncation
@@ -478,7 +676,7 @@ for cp_slice in s.codepoint_slices():
 for cp in s.codepoints():
     print(Int(cp))      # Codepoint is a Unicode scalar value type
 
-# StaticString = StringSlice with static origin (zero-allocation)
+# StaticString = StringSpan with static origin (zero-allocation)
 comptime GREETING: StaticString = "Hello, World"
 
 # t-strings for interpolation (lazy, type-safe)
@@ -505,34 +703,80 @@ except err:                               # err is Int
     print("error code:", err)
 ```
 
-No `match` statement. No `async`/`await` — use `Coroutine`/`Task` from
-`std.runtime`.
+`match` / `comptime match` / `if case` / `while case` are stabilized — see
+[idiomatic-mojo.md §10](references/idiomatic-mojo.md) for the pattern forms
+and when to prefer them over `elif` chains.
+
+Unwrap `Optional`/`OptionalReg` with a pattern, not `.value()` /
+`.unsafe_value()`. [§10](references/idiomatic-mojo.md) says which form fits:
+
+```mojo
+# WRONG
+if not opt:
+    return -1
+use(opt.value())
+# CORRECT
+guard case .some(x) = opt else:     # else must exit
+    return -1
+use(x)                                # x stays bound to the end of the block
+if case .some(x) = opt:               # use it only if present
+    use(x)
+var n = opt.or_else(0)                # default
+```
+
+Async is spelled `__async def` and `__await` (bare `async`/`await` still
+parse but warn that async is unstable); support is unfinished and its types
+are private — do not write async Mojo yet.
 
 ## Function types and closures
 
-No lambda. Closures use bare `def` with a capture list in `{}` after the arg
-list. `escaping` is removed; `capturing[_]` is still valid on parametric
-closure-type params:
+A closure is a nested `def` or a one-expression `lambda`, with any capture
+list in `{}` after the arg list. `escaping`, `capturing`, `@__parameter`, and
+`@__copy_capture` are removed:
 
 ```mojo
-comptime MyFn = def(Int) -> None                  # unified value type
-def runner[f: def(Int) capturing[_] -> None](): ...  # parametric form
+comptime MyFn = def(Int) -> None                  # closure trait
+def runner[F: def(Int) -> None](f: F): ...        # closures are values
+def apply[f: def(Int) thin -> Int](): ...         # comptime fn: must be thin
 
-def closure(i: Int) {mut count, read ptr, var x}: # captures: mut/read/var
+def closure(i: Int) {mut count, imm ptr, var x}:  # captures: mut/imm/var
     count += ptr[i] + x^                          # `^` at use site, not in `{}`
 
-vectorize[simd_width](size, closure)              # runtime-arg overload
+vectorize[simd_width](size, closure)
+
+var inc = lambda (x: Int): x + 1                  # body is one expression
+filter(items, lambda x {lo}: x > lo)              # types come from `filter`
+filter(items, lambda x {lo} -> Bool: x > lo)      # captures before `->`
+apply[lambda x: x * 2]()                          # comptime: thin lambda
 ```
 
-`read` is default. `var x` is owned — transfer with `x^` at the use site.
-`@parameter` on a nested closure is only needed when consumed as a
-*comptime* parameter (`f[my_closure]`); runtime-arg overloads use bare form.
+Leave out lambda types the call site already gives. A lambda passed where a
+function type is expected (`def(...)` or `Some[def(...)]`) takes its missing
+parameter, argument, and result types from that type:
+
+- It declares as many parameters and arguments as the expected type, not
+  counting auto-parameterized ones (`Param[_]`).
+- A type you write must match the expected type exactly; no conversions.
+- Untyped arguments can drop the parentheses (`lambda x, y: x + y`). A bare
+  list can't hold types or effects: write `lambda (x) raises: ...`.
+
+With no expected type (`var f = lambda ...`), type every argument. The result
+type is the body's rvalue type, so a body that returns a non-copyable argument
+needs `.copy()`. A lambda body doesn't infer the caller's struct parameters:
+`List(length=n, fill_with=lambda i: Float32(i))` fails, so write
+`List[Float32](...)`.
+
+`imm` is default. `var x` is owned — transfer with `x^` at the use site.
+A closure with captures is a runtime value, so pass it as an argument
+(`f(my_closure)`). Only a `thin` function or lambda can be a compile-time
+parameter: no captures, and no capture list other than `{}`. A written `{imm}`
+or `{mut}` makes a lambda capturing even when it uses no outer variable.
 
 ## Type hierarchy
 
 ```text
 AnyType
-  ImplicitlyDeletable             — auto __del__; most types
+  Deinitable                      — auto __deinit__; most types
   Movable                         — __init__(out self, *, deinit move: Self)
     Copyable                      — __init__(out self, *, copy: Self)
       ImplicitlyCopyable(Copyable, take)
