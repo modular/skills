@@ -83,9 +83,9 @@ Present a summary table and ask for confirmation:
 ### Step 3: Scope guard
 
 This skill targets PRs that touch the Mojo stdlib. From the `files` list
-returned by `gh pr view`, verify at least one path matches `mojo/stdlib/std/**`,
-`mojo/stdlib/test/**`, `mojo/stdlib/benchmarks/**`, `mojo/stdlib/docs/**`,
-`mojo/docs/nightly-changelog.md`, or `mojo/docs/code/**`. If none match, warn
+returned by `gh pr view`, verify at least one path matches `Mojo/stdlib/**`,
+`Mojo/docs/contributing/stdlib/**`, `Mojo/docs/site/nightly-changelog.md`, or
+`Mojo/docs/site/code/**`. If none match, warn
 the user and ask whether to proceed (a non-stdlib PR is better served by the
 general `adversarial-review` skill).
 
@@ -130,12 +130,15 @@ the actual stdlib source.
 
 ## Ground truth, in priority order
 
-1. The Mojo stdlib source under `mojo/stdlib/std/**` (read the actual files; do not rely on
+1. The Mojo stdlib source under `Mojo/stdlib/std/**` (read the actual files; do not rely on
    pretrained knowledge of older Mojo syntax).
 2. `mojo-stdlib-contributing/SKILL.md` (recurring rejection reasons; treat its rules as if
    they were a maintainer's standing review checklist).
-3. `mojo/CONTRIBUTING.md`, `mojo/stdlib/docs/style-guide.md`, `mojo/stdlib/docs/development.md`,
-   `mojo/stdlib/docs/docstring-style-guide.md`, `AI_TOOL_POLICY.md`.
+3. `Mojo/stdlib/REVIEW.md` and the guide it points to,
+   `Mojo/docs/contributing/stdlib/code-style.md` (flag every violation, citing
+   the rule). Then `Mojo/CONTRIBUTING.md`,
+   `Mojo/docs/contributing/stdlib/{stdlib-development,docstring-style-guide}.md`
+   and `AI_TOOL_POLICY.md`.
 4. Sibling APIs in the same module (for consistency/symmetry checks).
 5. CPython documentation, only when the PR explicitly claims Python equivalence.
 
@@ -148,9 +151,11 @@ Use Grep, Glob, and Read extensively. Do NOT skip Step 3 below.
 ```bash
 gh pr diff {PR_NUMBER} --repo modular/modular
 gh pr view {PR_NUMBER} --repo modular/modular --json title,body,commits,labels,isDraft
+gh pr checks {PR_NUMBER} --repo modular/modular
 ```
 
-Read the full diff carefully. Note the PR description, the linked GitHub issue (if any), and
+If a check failed, read its log (`gh run view --log-failed`) before anything
+else: a CI failure is a Critical finding. Read the full diff carefully. Note the PR description, the linked GitHub issue (if any), and
 whether the PR is a draft.
 
 ### Step 2: Extract every verifiable claim
@@ -158,15 +163,15 @@ whether the PR is a draft.
 For each changed file, extract claims of every category below. Each table row's "Verify
 against" column is where the agent must look to confirm or refute the claim.
 
-#### A. Process & scope (sources: PR body, commits, `mojo/CONTRIBUTING.md`, `AI_TOOL_POLICY.md`)
+#### A. Process & scope (sources: PR body, commits, `Mojo/CONTRIBUTING.md`, `AI_TOOL_POLICY.md`)
 
 | Claim type | Verify against |
 |---|---|
 | Adds a new public API on an existing type | `gh issue list --repo modular/modular --search "<api name>"` -- a GH issue MUST exist before new APIs |
 | PR is marked draft | `isDraft` field -- new-API PRs should stay draft until consensus |
-| `Assisted-by: AI` present in every commit and the PR body | `gh pr view ... --json commits,body` |
+| `Assisted-by: AI` present | `AI_TOOL_POLICY.md` accepts the PR body or the commit message; a missing commit trailer is Minor, not a violation |
 | One logical change per PR | The set of files touched -- flag PRs that mix unrelated concerns (e.g. `ArcPointer` hashable + new `String.capitalize`) |
-| Changelog entry exists / does not exist | `mojo/docs/nightly-changelog.md` -- entries are required for user-facing changes and FORBIDDEN for NFC / implementation-detail PRs (e.g. DRY refactors) |
+| Changelog entry exists / does not exist | `Mojo/docs/site/nightly-changelog.md` -- entries are required for user-facing changes and FORBIDDEN for NFC / implementation-detail PRs (e.g. DRY refactors) |
 | Changelog scope matches PR scope | The diff -- flag entries that document changes not in the PR, or omit user-facing additions present in the PR |
 
 #### B. API design & symmetry (sources: sibling methods, CPython docs when claimed)
@@ -174,7 +179,7 @@ against" column is where the agent must look to confirm or refute the claim.
 | Claim type | Verify against |
 |---|---|
 | "Equivalent to Python's `math.X`" / "matches Python" | CPython behavior. Check positional-only (`/`), keyword-only (`*`), exception types, edge cases (e.g. `k > n` in `math.perm`). |
-| New method's error type matches sibling methods | The sibling implementations (e.g. `tell()` vs `seek()` on `FileHandle` -- both should raise `Error("...")`, not bare strings) |
+| New method's error type matches sibling methods | The sibling implementations (e.g. `tell()` vs `seek()` on `FileHandle` -- both raise the same typed error, e.g. `IOError`) |
 | New method duplicates existing logic | Sibling methods -- e.g. `tell()` could be `seek(0, SEEK_CUR)`; new ordering dunders could delegate to `_compare()` |
 | Takes `Int` for an integer arg | Consider whether `Scalar[dtype]` is the right generic; flag `Int`-only when other integer dtypes are natural |
 | Adds `Hashable` without `Equatable` | Dict/Set key element traits in `std/collections/dict.mojo` -- both are required |
@@ -184,7 +189,6 @@ against" column is where the agent must look to confirm or refute the claim.
 | Claim type | Verify against |
 |---|---|
 | Conforms to `Comparable` | `std/builtin/comparable.mojo` -- requires `def __lt__`; defaults provide `__le__/__gt__/__ge__`; `Comparable` extends `Equatable` so don't list both |
-| Required dunders implemented as `fn` | Trait requires `def`; `fn` may fail to satisfy conformance |
 | Duplicates default trait methods | Drop redundant overrides unless there's a measured reason |
 | Generic constrained-conformance dunder (e.g. `Tuple.__lt__` over `AllComparable`) | Existing pattern: use `_constrained_conforms_to_*` + `trait_downcast`; do not re-implement `_compare`-style logic |
 
@@ -230,7 +234,7 @@ against" column is where the agent must look to confirm or refute the claim.
 | Claim type | Verify against |
 |---|---|
 | Inputs and results in the hot loop are not `black_box()`/`keep()` | Required, or the compiler may optimize the bench away |
-| Uses `@parameter`-style closure | New code should use unified closures: `def call_fn() raises {mut f}:` |
+| Uses `@parameter`-style closure | New code uses capture lists: `@inline(.always) def call_fn() {imm}:` |
 | `keep(x)` used to silence unused warnings | Forbidden -- use `_ = value^` |
 | Setup inside the hot loop | Setup goes outside `call_fn`; use `iter_with_setup` for destructive benches |
 | Bench data doesn't match the docstring/comment | Read setup carefully (e.g. "element in the middle" must actually be in the middle) |
@@ -278,12 +282,13 @@ against" column is where the agent must look to confirm or refute the claim.
 | Reverse SIMD scan without negative `pos_in_block` check | Use `count_leading_zeros` and handle the no-match case |
 | `vectorized_end` doesn't account for full SIMD block width | OOB read risk; verify |
 
-#### L. Style / patterns (sources: `style-guide.md`, surrounding code)
+#### L. Style / patterns (sources: `code-style.md`, surrounding code)
+
+Check the diff against every rule in `code-style.md` (pattern matching, typed
+errors, `# SAFETY:` comments, naming, testing). The rows below are extra.
 
 | Claim type | Verify against |
 |---|---|
-| Uses `fn` for new stdlib code | Prefer `def` (per recurring reviewer feedback) |
-| Uses `@parameter` in new code | Prefer `comptime` |
 | Imports from deep submodule path (e.g. `std.benchmark.benchmark.Batch`) | Use stable re-export (`from std.benchmark import Batch`) |
 | Section header formatting inconsistent with the rest of the file | Match existing style exactly (spacing of `# ===---===#`) |
 | Error message constructed with `+ String(...)` concatenation | Use t-strings (`t"... {expr} ..."`) -- avoids intermediate allocations |
@@ -295,11 +300,14 @@ against" column is where the agent must look to confirm or refute the claim.
 |---|---|
 | Slice via `self[:idx]` / `self[idx + n:]` on a `StringSlice[byte=...]` | Required: `self[byte = :idx]` / `self[byte = idx + n :]` (`byte` is a required keyword) |
 
-#### N. Renames / key references (use Grep)
+#### N. Renames, removals and enum conversions (use Grep)
 
 | Claim type | Verify against |
 |---|---|
 | Renames a dict key, env var, string identifier, or constant | Grep the OLD name across the whole repo. Every read AND write site must be updated; silent default lookups otherwise. |
+| Removes or renames a public or `_`-prefixed field or method | Grep the whole repo, not only `Mojo/` (`max/` tests and kernels use stdlib internals) |
+| "The only behavior change is X" | Build both versions and compare: `conforms_to(T, Hashable)` etc., `repr`, `size_of`. A struct turned `enum` gains conformances silently |
+| Adds a warning (unreachable `case _`, deprecation) | Bazel builds with `-Werror`; a warning breaks downstream targets |
 
 ### Step 3: Verify EVERY claim against source of truth
 
@@ -322,6 +330,7 @@ self-description. Use Grep + Read.
 ### Step 4: Check completeness
 
 - Missing test cases (Unicode, empty, edge widths, abort paths)
+- Checks the PR body says were run by hand but that no committed test covers
 - Missing changelog entry for a user-facing change (or unwanted entry for NFC)
 - Public API without docstring example
 - New API without GH issue link
@@ -330,7 +339,7 @@ self-description. Use Grep + Read.
 
 - Internal: does the docstring match the implementation? does the PR description match the diff?
 - External: does the new method's error type, signature shape, and naming match its siblings?
-- Style: does it follow `style-guide.md` and the conventions of the surrounding file?
+- Style: does it follow `code-style.md` and the conventions of the surrounding file?
 
 ### Step 6: Double-check before commenting
 

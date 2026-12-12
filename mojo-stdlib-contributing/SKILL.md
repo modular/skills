@@ -1,6 +1,6 @@
 ---
 name: mojo-stdlib-contributing
-description: Patterns and pitfalls for contributing to the Mojo standard library. Use when modifying code under mojo/stdlib/, writing tests or benchmarks for stdlib, or preparing PRs to the modular/modular repository. Distilled from 30+ reviewed PRs.
+description: Patterns and pitfalls for contributing to the Mojo standard library. Use when modifying code under Mojo/stdlib/, writing tests or benchmarks for stdlib, or preparing PRs to the modular/modular repository. Distilled from 30+ reviewed PRs.
 ---
 
 <!-- EDITORIAL GUIDELINES FOR THIS SKILL FILE
@@ -19,10 +19,11 @@ Contributing to the Mojo stdlib has non-obvious patterns that differ from
 typical open-source projects. **Always follow this skill to avoid common
 rejection reasons.**
 
-**Read before contributing:** `mojo/CONTRIBUTING.md` (accepted/avoided changes,
-proposal process), `mojo/stdlib/docs/development.md` (building, testing),
-`mojo/stdlib/docs/style-guide.md` (coding standards), and `AI_TOOL_POLICY.md`
-(labeling, human-in-the-loop requirements).
+**Read before contributing:** `Mojo/CONTRIBUTING.md` (accepted/avoided changes,
+proposal process), `Mojo/docs/contributing/stdlib/stdlib-development.md`
+(building, testing), `Mojo/docs/contributing/stdlib/code-style.md` (coding
+standards), `Mojo/stdlib/REVIEW.md` (what maintainers flag), and
+`AI_TOOL_POLICY.md` (labeling, human-in-the-loop requirements).
 
 ## Process
 
@@ -99,13 +100,14 @@ benchmarks to confirm measurable improvement.
 
 ```mojo
 # CORRECT
-@parameter
 def bench_something(mut b: Bencher) raises:
     var data = setup_data()  # setup outside hot loop
-    @always_inline
-    def call_fn() unified {read}:
+
+    @inline(.always)
+    def call_fn() {imm}:
         var result = black_box(data).some_operation(black_box(arg))
         keep(result)
+
     b.iter(call_fn)
 ```
 
@@ -126,6 +128,8 @@ def bench_something(mut b: Bencher) raises:
   exact-width.
 - **Tests for `Writable` must use `check_write_to`**, not `String(x)` or
   `repr(x)`.
+- **Commit the checks you ran by hand.** If the PR body says "checked that X
+  still works", that check belongs in a test.
 
 ## SIMD / memory safety
 
@@ -147,4 +151,15 @@ stdlib-contributing rules:
   `String(x)`, or heap-allocating calls inside these methods.
 - **Use `FormatStruct`** from `format._utils` for consistent repr formatting of
   structured types.
-- **Add an explicit `else` fallback** in enum-style `write_to`.
+- **Native `enum`: no fallback arm.** A `match` over every case is
+  exhaustive; a trailing `case _` warns as unreachable, and CI builds with
+  `-Werror`. See `mojo-syntax` (`references/idiomatic-mojo.md`, pattern
+  matching) for the rules.
+
+## Converting a struct to `enum`
+
+An `enum` gets `Equatable`, `Hashable`, `ImplicitlyCopyable` and
+`TrivialRegisterPassable` whether or not it lists them; only `Writable` is
+opt-in, and its synthesized output is `Type.case`. So a conversion adds public
+conformances: list them in the changelog and PR body. Removing the backing
+field breaks every reader of it, so grep the whole repo (`max/` included).
