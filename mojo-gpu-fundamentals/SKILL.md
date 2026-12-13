@@ -547,8 +547,8 @@ var vec_tensor = tensor.vectorize[1, 4]()  # group elements into SIMD[4]
 
 ## Reduction pattern
 
-Pointer indexing is `ptr[unsafe_offset=i]` — bare `ptr[i]` is deprecated. Use
-`MutPointer` for outputs and `ImmPointer` for inputs; `UnsafePointer` was
+Pointer indexing is `ptr.unsafe_offset(i)[]` — bare `ptr[i]` is deprecated.
+Use `MutPointer` for outputs and `ImmPointer` for inputs; `UnsafePointer` was
 removed.
 
 ```mojo
@@ -564,9 +564,9 @@ def block_reduce(
     var sums = stack_allocation[TPB, Scalar[DType.int32],
         address_space=AddressSpace.shared]()
     var tid = thread_idx.x
-    sums[unsafe_offset=tid] = input[
-        unsafe_offset=block_idx.x * block_dim.x + tid
-    ]
+    sums.unsafe_offset(tid)[] = input.unsafe_offset(
+        block_idx.x * block_dim.x + tid
+    )[]
     barrier()
 
     # Tree reduction in shared memory
@@ -574,12 +574,12 @@ def block_reduce(
     comptime for _ in range(log2_floor(TPB)):
         active >>= 1
         if tid < active:
-            sums[unsafe_offset=tid] += sums[unsafe_offset=tid + active]
+            sums.unsafe_offset(tid)[] += sums.unsafe_offset(tid + active)[]
         barrier()
 
     # Final warp reduction + atomic accumulate
     if tid < WARP_SIZE:
-        var v = warp.sum(sums[unsafe_offset=tid][0])
+        var v = warp.sum(sums.unsafe_offset(tid)[][0])
         if tid == 0:
             _ = Atomic.fetch_add(output, v)
 ```

@@ -339,7 +339,7 @@ alongside them; those old spellings still compile but warn:
 |---------------------------|-----------------------------------------|
 | `alloc[T](n)`             | `alloc(Layout[T](length=n))`             |
 | `p.free()`                | `dealloc(allocation^)`                  |
-| `p[i]`                    | `p[unsafe_offset=i]`                    |
+| `p[i]`                    | `p.unsafe_offset(i)[]`                  |
 | `p + i`                   | `p.unsafe_offset(i)`                    |
 | `p += i`                  | `p = p.unsafe_offset(i)`                |
 | `p.load()` / `p.store(v)` | `p.unsafe_load()` / `p.unsafe_store(v)` |

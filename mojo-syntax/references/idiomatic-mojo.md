@@ -777,7 +777,7 @@ A small fixed size is an `Array`; the host side of a device copy may be a
 # WRONG
 var x = unsafe_alloc[Float32](n) # or "alloc(Layout)"
 for i in range(n):
-    x[unsafe_offset=i] = 0
+    x.unsafe_offset(i)[] = 0
 f(x, n)
 x.unsafe_free()
 # CORRECT
