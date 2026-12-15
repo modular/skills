@@ -242,7 +242,9 @@ def test_native_mapping_reads_every_registration() -> None:
     only follows the literal keyword misses.
     """
     mapping = max_arch_paths.list_native_arch_mapping(_ARCHS)
-    assert mapping.get("Eagle3MHADeepseekV3DraftModel") == ["eagle3_deepseekV3"]
+    assert mapping.get("MTPQwen3_5DraftModel_ModuleV3") == [
+        "mtp_qwen3_5_modulev3"
+    ]
     assert mapping.get("Qwen3ForCausalLM") == ["qwen3_embedding"]
     for slugs in mapping.values():
         assert slugs == sorted(set(slugs))
