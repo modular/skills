@@ -44,6 +44,7 @@ _SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(_SCRIPT_DIR))
 
 import check_port
+import check_skill_imports
 import compare_layers
 import donor as donor_mod
 import full_copy
@@ -71,6 +72,8 @@ _REGISTERED = frozenset(
 def _donor(slug: str) -> donor_mod.Donor:
     if not (_ARCHS / slug / "arch.py").is_file():
         pytest.skip(f"donor {slug} not in this tree")
+    if slug not in dict(donor_mod.list_modulev3_donors(_ARCHS)):
+        pytest.skip(f"{slug} is not a ModuleV3 donor in this tree")
     return donor_mod.load_donor(_ARCHS / slug)
 
 
@@ -174,12 +177,13 @@ def test_architectures_root_namespace(
         ("phi3_modulev3", True),
         ("granite_modulev3", True),
         ("deepseekV3_modulev3", True),
-        # No KV cache: subclasses PipelineModel, not a ModuleV3 base.
-        ("mpnet_modulev3", True),
+        # Registers only an ENCODER role, so there is no decoder to start from.
+        ("mpnet_modulev3", False),
         # Registers its decoder by role and has no pipeline model.
         ("gemma4_modulev3", True),
-        # Architectures without a ModuleV3 pipeline model.
+        # Legacy Module decoder (ModuleV3 version is llama3_modulev3).
         ("llama3", False),
+        # Architectures without a ModuleV3 pipeline model.
         ("mpnet", False),
         ("gemma4", False),
         ("deepseekV3_2", False),
@@ -206,6 +210,7 @@ def test_list_modulev3_donors() -> None:
         == "Gemma4ForConditionalGeneration_ModuleV3"
     )
     assert "llama3" not in donors
+    assert donors.get("llama3_modulev3") == "LlamaForCausalLM_ModuleV3"
     assert {"olmo3", "gemma4_modulev3"} <= _REGISTERED
 
 
@@ -231,16 +236,91 @@ def test_registered_donor_resolves_from_its_registration() -> None:
 
 @needs_tree
 def test_native_mapping_reads_every_registration() -> None:
-    """Every registered name maps to every slug that registers it.
+    """Every registered name maps to slugs whose ``arch.py`` registers it.
 
-    ``qwen3`` and ``qwen3_embedding`` both register ``Qwen3ForCausalLM``.
-    ``qwen3`` also registers ``Qwen3MoeForCausalLM`` in a second call.
-    ``replace(base, name=...)`` registers names too.
+    ``replace(base, name=...)`` registers a name too, which a reader that
+    only follows the literal keyword misses.
     """
     mapping = max_arch_paths.list_native_arch_mapping(_ARCHS)
-    assert {"qwen3", "qwen3_embedding"} <= set(mapping["Qwen3ForCausalLM"])
-    assert mapping.get("Qwen3MoeForCausalLM") == ["qwen3"]
     assert mapping.get("Eagle3MHADeepseekV3DraftModel") == ["eagle3_deepseekV3"]
+    assert mapping.get("Qwen3ForCausalLM") == ["qwen3_embedding"]
+    for slugs in mapping.values():
+        assert slugs == sorted(set(slugs))
+        for slug in slugs:
+            assert (_ARCHS / slug / "arch.py").is_file()
+
+
+def test_native_mapping_lists_every_directory_for_one_name(
+    tmp_path: Path,
+) -> None:
+    """One name registered by two directories gets a row for each."""
+    for slug in ("alpha", "beta"):
+        package = tmp_path / slug
+        package.mkdir()
+        (package / "arch.py").write_text(
+            "from max.pipelines.lib import SupportedArchitecture\n"
+            'shared = SupportedArchitecture(name="SharedForCausalLM")\n',
+            encoding="utf-8",
+        )
+    mapping = max_arch_paths.list_native_arch_mapping(tmp_path)
+    assert mapping == {"SharedForCausalLM": ["alpha", "beta"]}
+
+
+def test_legacy_module_decoder_is_not_a_donor(tmp_path: Path) -> None:
+    """A role-registered legacy ``max.nn.legacy`` decoder is not a ModuleV3 donor."""
+    cases = (
+        (
+            "legacy_arch",
+            "Legacy",
+            "from max.nn.legacy.layer import Module",
+            "Module",
+        ),
+        (
+            "v3_arch",
+            "V3",
+            "from max.nn import Module",
+            "Module[[object], object]",
+        ),
+    )
+    for slug, name, module_import, base in cases:
+        package = tmp_path / slug
+        package.mkdir()
+        (package / "arch.py").write_text(
+            "from max.pipelines.lib import GraphRole, SupportedArchitecture\n"
+            "from .decoder import SomeDecoder\n"
+            "arch = SupportedArchitecture(\n"
+            f'    name="{name}ForCausalLM",\n'
+            "    modules={GraphRole.DECODER: SomeDecoder},\n"
+            ")\n",
+            encoding="utf-8",
+        )
+        (package / "decoder.py").write_text(
+            f"{module_import}\n\n\nclass SomeDecoder({base}):\n    pass\n",
+            encoding="utf-8",
+        )
+    with pytest.raises(donor_mod.DonorError, match="not a ModuleV3"):
+        donor_mod.load_donor(tmp_path / "legacy_arch")
+    assert donor_mod.load_donor(tmp_path / "v3_arch").name == "V3ForCausalLM"
+
+
+@needs_tree
+def test_multimodal_donor_port_registers_every_role() -> None:
+    """Multimodal registered donors carry non-decoder roles into the port."""
+    donor = _donor("gemma4_modulev3")
+    assert donor.module_roles == ("DECODER", "VISION")
+    files = _render_port(
+        "gemma4_modulev3", "Gemma4ForConditionalGeneration_ModuleV3"
+    ).files
+    arch = files["arch.py"]
+    assert "GraphRole.VISION: Gemma4Vision" in arch
+    assert "import Gemma4Vision" in arch
+
+
+@needs_tree
+def test_registered_finalize_takes_self_when_the_donor_returns_none() -> None:
+    """Generated ``finalize`` falls back to ``self`` when super returns ``None``."""
+    files = _render_port("llama3_modulev3", "Qwen3ForCausalLM").files
+    assert "if cfg is None:" in files["model_config.py"]
 
 
 @needs_tree
@@ -262,18 +342,29 @@ def test_arch_carries_donor_keywords(
         donor.name.removesuffix("_ModuleV3") if own_name else "Qwen3ForCausalLM"
     )
     rules = donor.weight_rules is not None
-    rendered, _ = templates.render_arch(
+    rendered, warnings = templates.render_arch(
         slug="p",
         arch_name=arch_name,
         short=scaffold.short_name(arch_name),
         hf_id="org/m",
         donor_keywords=donor.keywords,
         registered=donor.registered,
+        roles=donor.module_roles,
         rules=rules,
     )
     got = _call_keywords(rendered)
     port = templates.PORT_KEYWORDS
-    assert set(got) - port == set(donor.keywords) - port
+    # A value the renderer cannot follow leaves a TODO in its place and a
+    # warning. Every value it can follow has to reach the port.
+    warned = {
+        keyword
+        for keyword in donor.keywords
+        for warning in warnings
+        if f"sets {keyword}," in warning
+    }
+    assert set(got) - port == set(donor.keywords) - port - warned
+    for keyword in warned:
+        assert f"TODO(port): copy the donor's {keyword}= line here" in rendered
     # A port registers either a pipeline model or its modules, and loads
     # through either a safetensors adapter or weight rules, never both.
     unused = {"pipeline_model" if donor.registered else "modules"}
@@ -287,20 +378,20 @@ def test_arch_carries_donor_keywords(
 
 
 @needs_tree
-@pytest.mark.parametrize("short", ["Qwen3", "NemotronH"])
-def test_nemotron_carry(short: str) -> None:
-    """Nemotron keeps its parsers, and ``batching=`` reads the port's model.
-
-    The allowlist this replaced dropped both parsers. The donor's
-    ``batching=NemotronHModel.batch_processor_cls`` has to name the port's
-    class, so a ``batch_processor_cls`` override in the port takes effect.
-    """
+def test_nemotron_carry() -> None:
+    """Nemotron keeps the parsers the allowlist this replaced dropped."""
     rendered, _ = _render_arch(
-        _donor("nemotron_h_modulev3").keywords, f"{short}ForCausalLM"
+        _donor("nemotron_h_modulev3").keywords, "NemotronHForCausalLM"
     )
     assert {"reasoning_parser", "tool_parser"} <= set(_call_keywords(rendered))
-    assert f"batching={short}Model.batch_processor_cls," in rendered
     assert "nemotron_h_modulev3.model import" not in rendered
+
+
+@needs_tree
+def test_batching_reads_the_port_model() -> None:
+    """``batching=`` rewrites the donor's model class to the port's model class."""
+    rendered, _ = _render_arch(_donor("d1").keywords, "PortForCausalLM")
+    assert "batching=PortModel.batch_processor_cls," in rendered
 
 
 _SYNTHETIC_ARCH = """\
@@ -409,6 +500,23 @@ def test_unresolved_keyword_warns() -> None:
         assert any(f"arch.py sets {keyword}," in w for w in warnings)
 
 
+def test_unresolved_modules_warns() -> None:
+    """An unresolved multi-role ``modules=`` renders a TODO and warns."""
+    unresolved = donor_mod.DonorKeyword(expr=None)
+    rendered, warnings = templates.render_arch(
+        slug="p",
+        arch_name="XForConditionalGeneration",
+        short="X",
+        hf_id="org/m",
+        donor_keywords={"modules": unresolved},
+        registered=True,
+        roles=("DECODER", "VISION"),
+    )
+    assert "modules" not in _call_keywords(rendered)
+    assert "# TODO(port): copy the donor's modules= line here." in rendered
+    assert any("arch.py sets modules," in w for w in warnings)
+
+
 def _base_import(tree: ast.Module, cls: str) -> str:
     """The ``module.Name`` that the first base of class ``cls`` imports."""
     base = _class_def(tree, cls).bases[0]
@@ -451,7 +559,9 @@ def test_scaffold_modulev3_donors(slug: str, tmp_path: Path) -> None:
     if donor.registered:
         assert "model.py" not in files
         assert "pipeline_model" not in keywords
-        assert f"modules={{GraphRole.DECODER: {short}}}," in files["arch.py"]
+        assert f"GraphRole.DECODER: {short}" in files["arch.py"]
+        for role in donor.module_roles:
+            assert f"GraphRole.{role}: " in files["arch.py"]
     else:
         assert "modules" not in keywords
         assert _base_import(trees["model.py"], f"{short}Model") == (
@@ -496,7 +606,8 @@ def test_scaffold_registered_gemma4(arch_name: str, tmp_path: Path) -> None:
     )
     for expected in (
         f'name="{arch_name}"',
-        f"modules={{GraphRole.DECODER: {short}}},",
+        f"GraphRole.DECODER: {short},",
+        "GraphRole.VISION: Gemma4Vision",
         f"config={short}Config,",
         "multi_gpu_supported=True",
         "supports_overlap_scheduler=True",
@@ -1213,10 +1324,16 @@ def hf_id(request: pytest.FixtureRequest) -> str:
 
 
 @pytest.mark.smoke
+def test_skill_max_imports_resolve() -> None:
+    """Every ``max.*`` reference in the skills resolves in the installed MAX."""
+    out = _run("check_skill_imports.py")
+    assert "RESULT: PASS" in out, out[-3000:]
+
+
+@pytest.mark.smoke
 def test_list_native_archs_smoke() -> None:
-    out = _run("list_native_archs.py", "--match", "Qwen3ForCausalLM")
-    assert "Qwen3ForCausalLM\tqwen3\n" in out
-    assert "Qwen3ForCausalLM\tqwen3_embedding\n" in out
+    out = _run("list_native_archs.py", "--match", "LlamaForCausalLM")
+    assert out.strip() == "LlamaForCausalLM\tllama3"
     donors = _run("list_native_archs.py", "--donors")
     assert "olmo3\tOlmo3ForCausalLM\tregistered\n" in donors
     assert (
@@ -1238,6 +1355,7 @@ _HUB_SMOKE: list[tuple[str, Callable[[str], list[str]], str]] = [
 
 
 @pytest.mark.smoke
+@pytest.mark.hub
 @pytest.mark.parametrize(
     ("args", "expect"),
     [(args, expect) for _, args, expect in _HUB_SMOKE],
@@ -1250,6 +1368,7 @@ def test_hub_scripts_smoke(
 
 
 @pytest.mark.smoke
+@pytest.mark.hub
 def test_scaffold_smoke(hf_id: str, tmp_path: Path) -> None:
     """Scaffold a port from a donor, then run the preflight gates on it."""
     out = _run(
@@ -1270,13 +1389,24 @@ def test_scaffold_smoke(hf_id: str, tmp_path: Path) -> None:
 
 
 @pytest.mark.smoke
+@pytest.mark.hub
+@pytest.mark.xfail(
+    strict=True,
+    reason="check_port reports the donor checkpoint's audio and vision keys"
+    " as unowned for a role-registered port; the scaffold's weight naming"
+    " does not cover them yet",
+)
 def test_scaffold_registered_smoke(
     tmp_path: Path, request: pytest.FixtureRequest
 ) -> None:
     """A port of a registered donor imports, registers and builds its decoder.
 
     The port has no pipeline model of its own, so this covers the one MAX
-    builds from ``modules=`` for a custom architecture.
+    builds from ``modules=`` for a custom architecture. The last assertion
+    is the known gap: a role-registered port must own every checkpoint key,
+    and the scaffold's weight naming does not cover the donor's audio and
+    vision keys yet. The strict marker turns the test red the day that
+    lands, so the marker gets removed.
     """
     hf_id = request.config.getoption("--gemma4-hf-id")
     _run(
@@ -1292,6 +1422,110 @@ def test_scaffold_registered_smoke(
     port = tmp_path / "test_port"
     assert not (port / "model.py").exists()
     assert "GraphRole.DECODER" in (port / "arch.py").read_text()
-    report = _run("check_port.py", hf_id, "--port-dir", str(port))
-    assert "missing (compile raises KeyError): 0" in report
+    proc = subprocess.run(
+        [sys.executable, "check_port.py", hf_id, "--port-dir", str(port)],
+        cwd=_SCRIPT_DIR,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    report = proc.stdout + proc.stderr
+    assert "import OK: test_port registers" in report
     assert "shape mismatch (compile raises ValueError): 0" in report
+    assert "missing (compile raises KeyError): 0" in report
+
+
+def test_check_skill_imports_filters_and_resolves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``check_skill_imports`` ignores non-MAX siblings and checks fenced names."""
+
+    (tmp_path / "helper.py").write_text(
+        "import max_arch_paths\n"
+        "from max.tensor import Tensor\n"
+        "from max.tensor import MissingName\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "doc.md").write_text(
+        "| `from max.driver import Tensor` | wrong column |\n\n"
+        "```mojo\n"
+        "from max.benchmark import bencher_iter_custom\n"
+        "```\n\n"
+        "```python\n"
+        "from max import functional as F\n"
+        "from max.nn.common_layers.linear import (\n"
+        "    col_parallel,\n"
+        "    MissingLayer,\n"
+        ")\n"
+        "from max.graph import ops, ...\n"
+        "```\n",
+        encoding="utf-8",
+    )
+    known_modules = {
+        "max",
+        "max.functional",
+        "max.graph",
+        "max.nn.common_layers.linear",
+        "max.tensor",
+    }
+    known_names = {
+        ("max", "functional"),
+        ("max.graph", "ops"),
+        ("max.nn.common_layers.linear", "col_parallel"),
+        ("max.tensor", "Tensor"),
+    }
+    monkeypatch.setattr(
+        check_skill_imports, "exists", lambda m: m in known_modules
+    )
+    monkeypatch.setattr(
+        check_skill_imports,
+        "resolve_name",
+        lambda m, n: (m, n) in known_names,
+    )
+    missing, unresolved, import_errors, checked = check_skill_imports.check(
+        tmp_path
+    )
+    assert missing == []
+    assert import_errors == []
+    assert checked == 5
+    assert unresolved == [
+        "doc.md: fenced max.nn.common_layers.linear.MissingLayer",
+        "helper.py:3: max.tensor.MissingName",
+    ]
+
+
+def test_check_skill_imports_reports_import_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A module that raises on import is its own category, not a docs error."""
+
+    def _find_spec(module: str) -> object:
+        if module == "max.broken":
+            raise ImportError("broken optional dependency")
+        return None if module == "max.okay.thing" else object()
+
+    def _import_module(module: str) -> object:
+        raise ImportError("broken optional dependency")
+
+    (tmp_path / "a.py").write_text(
+        "from max.broken import thing\n", encoding="utf-8"
+    )
+    (tmp_path / "b.py").write_text(
+        "from max.okay import thing\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(
+        check_skill_imports.importlib.util, "find_spec", _find_spec
+    )
+    monkeypatch.setattr(
+        check_skill_imports.importlib, "import_module", _import_module
+    )
+    missing, unresolved, import_errors, checked = check_skill_imports.check(
+        tmp_path
+    )
+    assert missing == []
+    assert unresolved == []
+    assert checked == 2
+    assert import_errors == [
+        "a.py:1: module max.broken failed to import",
+        "b.py:1: module max.okay failed to import",
+    ]

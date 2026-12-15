@@ -1,9 +1,9 @@
 # Module registration compatibility
 
-Compatibility snapshot: October 31, 2026. This describes the current repository
-implementation, not proposed roles or a guarantee that every released MAX
-wheel exposes the same API. Check the installed dispatcher and donor source
-before using it. Recheck this reference when changing the registration runtime.
+Compatibility snapshot: this describes the current repository implementation,
+not proposed roles or a guarantee that every released MAX wheel exposes the
+same API. Check the installed dispatcher and donor source before using it.
+Recheck this reference when changing the registration runtime.
 
 Use this reference when importing a model, migrating its compute to ModuleV3,
 or bringing it up for serving. It separates the supported registration
@@ -23,9 +23,10 @@ framework's `PipelineModel` abstraction.
 | Text generation       | Graph API `DECODER`                                                       | Supported; compute remains ModuleV2.                      |
 | Text generation       | ModuleV3 `DECODER` + `VISION`                                             | Supported with the vision contract below.                 |
 | Text generation       | Graph API `DECODER` + `VISION`                                            | Unsupported by the graph-API factory.                     |
+| Text generation       | ModuleV3 `DRAFT` (speculative draft)                                      | Supported; the draft registers as its own architecture.   |
 | Embeddings generation | Graph API `ENCODER`                                                       | Supported; padded or `ragged_batch=True`.                 |
 | Embeddings generation | ModuleV3 `ENCODER`                                                        | Unsupported; retain the custom ModuleV3 encoder pipeline. |
-| Any                   | Standalone `VISION`, draft/speculator modules, or other role combinations | Unsupported by the registration factories.                |
+| Any                   | Standalone `VISION` or other role combinations                            | Unsupported by the registration factories.                |
 | Other tasks           | Any backend                                                               | No generic module registration dispatcher.                |
 
 For an unsupported case, state the exact task, backend or feature gap and
@@ -34,8 +35,9 @@ separate change. Do not switch a ModuleV3 encoder back to graph-API compute
 just to remove its pipeline subclass. Do not add architecture-local compile
 and execute wrappers for a supported contract.
 
-Useful donors are `olmo3/arch.py` for a registered ModuleV3 decoder and
-`kimik2_5_modulev3/arch.py` for registered decoder plus vision. Existing custom
+Useful donors are `olmo3/arch.py` for a registered ModuleV3 decoder,
+`kimik2_5_modulev3/arch.py` for registered decoder plus vision, and
+`eagle3_modulev3/arch.py` for a registered speculative draft. Existing custom
 pipelines, including ModuleV3 encoders and some VLMs, do not establish that
 all their integration glue is required for a new architecture.
 
@@ -102,18 +104,23 @@ speculative rollback is correct for a particular stateful model.
 
 ## Speculative decoding is a separate integration
 
-**Draft/speculator module registration has not been added.** There is no
-architecture `DRAFT` registration contract. Do not register a draft model
-under `SPEC_DECODER`: that role names a framework-owned compiled speculative
-graph. ModuleV3 registration also reserves `SAMPLER`, `SAMPLER_BITMASK` and
-`EP_INIT` for framework graphs.
+Draft module registration exists. A speculative draft registers as its own
+architecture: `pipeline_model=None`, a `modules={GraphRole.DRAFT: ...}`
+entry, and a `draft=` registration; the target architecture names the draft
+through `draft_architectures` (`eagle3_modulev3/arch.py` is the donor shape).
+A registered `DECODER` is not automatically compatible with every
+speculative method, so validate the draft and target pairing against the
+speculative integration you plan to serve.
 
-Existing speculative pipelines, draft architectures, drivers and target
-adapters remain the integration path. Some registered graph-API targets expose
-a transitional `build_module(context, config_cls)` bridge through their
-generated pipeline. That bridge does not register a draft module, and a
-registered `DECODER` is not automatically compatible with every speculative
-method. Check the actual target/draft pairing and the existing integration API.
+Do not register a draft model under `SPEC_DECODER`: that role names a
+framework-owned compiled speculative graph. ModuleV3 registration also
+reserves `SAMPLER`, `SAMPLER_BITMASK` and `EP_INIT` for framework graphs.
+
+Speculative pipelines, drivers and target adapters remain the integration
+path for methods without a registered draft. Some registered graph-API
+targets expose a transitional `build_module(context, config_cls)` bridge
+through their generated pipeline. That bridge does not register a draft
+module.
 
 ## Serving and migration gates
 

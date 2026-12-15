@@ -61,9 +61,10 @@ QUANT_METHOD_TO_ENCODING = {
     "fp8": "float8_e4m3fn",
     "fbgemm_fp8": "float8_e4m3fn",
 }
-# Common built-in arch names. On current nightly a custom arch that reuses
-# one of these names silently overrides the built-in registration; on MAX
-# 26.5 and earlier the registration is refused outright.
+# Common built-in arch names. A custom arch registered through
+# --custom-architectures that reuses one of these names overrides the
+# built-in registration and logs a warning; older MAX releases refused
+# the registration outright instead.
 LIKELY_BUILTINS = {
     "Gemma4ForConditionalGeneration",
     "LlamaForCausalLM",
@@ -263,10 +264,11 @@ def main() -> int:
             )
     if arch["name"] in LIKELY_BUILTINS:
         notes.append(
-            f"name '{arch['name']}' matches a MAX built-in. On current "
-            "nightly your custom arch overrides the built-in registration; "
-            'on MAX 26.5 and earlier serve fails with "Refusing to override '
-            'existing architecture". Rename the arch (e.g. '
+            f"name '{arch['name']}' matches a MAX built-in. Your custom "
+            "arch overrides the built-in registration and serve logs an "
+            '"Overriding existing architecture" warning; older MAX releases '
+            'fail with "Refusing to override existing architecture". '
+            "Rename the arch (e.g. "
             f"'{arch['name'].replace('For', 'CustomFor')}') and set the "
             "checkpoint's config.json architectures[0] to match unless the "
             "override is deliberate."

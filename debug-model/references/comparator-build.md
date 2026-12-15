@@ -193,9 +193,10 @@ model). The dump itself is under one second.
 
 ### Quick inspection with `PrintHook`
 
-The tensor dumpers above save each layer's activations to disk for offline
-diffing. For a faster look that needs no model edits, `max.nn.legacy.hooks.PrintHook`
-prints every layer's inputs and outputs as the model runs:
+`PrintHook` ships in `max.nn.legacy`, which is removed in MAX 27.1; the
+eager step-through (the skill's Step 1) replaces it. On a release that still
+has the hook, it gives a faster look that needs no model edits: it prints
+every layer's inputs and outputs as the model runs:
 
 ```python
 from max.nn.legacy.hooks import PrintHook

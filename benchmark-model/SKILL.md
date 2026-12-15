@@ -141,8 +141,11 @@ Note these three things about saving and instrumenting a run:
 - `--result-filename`: writes metrics to JSON and creates the directories it
   needs. Set it whenever you want to track or compare runs; without it, MAX
   saves nothing. `--metadata key=value` stamps the JSON, for example
-  `--metadata tp=1 gpu=b200`. A sweep also drops a `results-<N>-median.json`
-  per step under `--log-dir`.
+  `--metadata tp=1 gpu=b200 engine=<engine>`, taking `<engine>` from the
+  server's `Engine:` startup line (see the `serve-model` skill's
+  [engine-selection.md](../../serve-model/references/engine-selection.md)):
+  two runs on different engines are not comparable. A sweep also drops a
+  `results-<N>-median.json` per step under `--log-dir`.
 - `--collect-gpu-stats`: adds GPU utilization and peak memory. This works only
   when the benchmark runs on the **same machine** as the server (NVIDIA).
 - For version-controlled configs, put options under a `benchmark_config:` key in

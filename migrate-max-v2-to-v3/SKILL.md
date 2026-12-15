@@ -4,7 +4,7 @@ description: >
   Use when migrating a MAX model from the V2 graph API (max.nn.legacy, TensorValue,
   explicit Graph construction) to ModuleV3 (max.nn, Tensor,
   F.lazy() + compile()). Triggers on: "migrate to ModuleV3", "port a max.nn.legacy
-  model to max.experimental", "convert TensorValue to Tensor", "update my
+  model to max.nn", "convert TensorValue to Tensor", "update my
   model to the V3 API", "ModuleV3 migration". Workflow: read the concept map,
   rewrite imports and __call__ signatures, and replace graph building with
   compile(weights=...). Align weight names with the new module hierarchy and
@@ -35,7 +35,10 @@ Prefer supported ModuleV3 role registration without an architecture-specific
 `PipelineModel`. The standalone compilation examples below explain the model
 API; the registration runtime owns those steps for registered architectures.
 Keep a custom pipeline for a documented unsupported task, backend or feature.
-Draft/speculator module registration has not been added.
+Draft registration exists: a speculative draft registers as its own
+architecture with a `GraphRole.DRAFT` module. The reference above covers
+the draft contract, its pairing limits, and the roles reserved for
+framework graphs.
 
 ## Workflow
 
@@ -47,15 +50,17 @@ over `TensorValue`. ModuleV3 code imports `max.nn` and
 subclasses its `Module`. Scoped greps shortcut the read:
 
 ```bash
-grep -rn "max.experimental" <model-path>
-grep -rEn "^\s*(from|import) max\.nn" <model-path>
+grep -rn "max\.nn\.legacy\|TensorValue" <model-path>
+grep -rEn "^\s*(from|import) max\.(tensor|functional)[. ]|from max\.nn import" <model-path>
 ```
 
-Hits from the first mean the model is already (at least partly) V3 and
-needs review, not migration. Hits from the second mean V2. Imports from
-`max.graph` alone don't decide: V3 code keeps `TensorType` and
-`DeviceRef` from `max.graph` for input specs. A file that hits both is
-mixed. Read it before migrating anything.
+A hit from the first means the file still carries V2 code: its layers come
+from `max.nn.legacy`, or it passes `TensorValue` around. A hit from the second
+means the model already imports the V3 API and needs review, not migration.
+Imports from `max.graph` alone don't decide: V3 code keeps `TensorType` and
+`DeviceRef` from `max.graph` for input specs. A file that hits both is mixed,
+and a V3 file may still import a TensorValue-free class from `max.nn.legacy`
+(step 3). Read it before migrating anything.
 
 ### 2. Keep the V2 code, add the V3 variant
 
@@ -64,8 +69,12 @@ variant is under construction. Put the V3 code alongside it: a
 `<name>_modulev3` directory when migrating a registered architecture, or a
 new module file when the model lives in your own package. When migrating a
 registered architecture, name the V3 variant with the `_ModuleV3` suffix.
-`max serve --prefer-module-v3` selects it while the V2 name keeps serving
-by default.
+Serving prefers the ModuleV3 variant by default and falls back to the graph
+API one; `--no-prefer-module-v3` keeps the V2 variant serving. The twin
+arrangement is transitional: the V2 layers sit in `max.nn.legacy` behind a
+deprecation warning and are scheduled for removal, so the V3 variant is the
+end state. Plan to delete the V2 directory once nothing serves it, rather
+than maintaining both.
 
 ### 3. Rewrite imports
 
@@ -96,8 +105,7 @@ from max.nn.attention_mask import MHAMaskVariant
 - `PagedCacheValues` comes from
   `max.nn.common_layers.kv_cache` for the V3 type. `max.nn.legacy`
   exports a `PagedCacheValues` of its own, an alias for the V2 input type
-  without `from_upstream()`. Import from the `max.experimental` path to
-  get the V3 type.
+  without `from_upstream()`.
 
 ### 4. Rewrite the module surface
 
@@ -168,6 +176,21 @@ attributes, checkpoint key mappings must follow: a root module storing
 `language_model.`. After migrating, check that every state-dict key is a
 valid attribute path from the root module.
 
+For a registered architecture, prefer weight rules over an adapter
+function: a rules function takes the Hugging Face config and returns
+`Sequence[WeightRule]` built from `WeightRenaming` (both from
+`max.pipelines.lib`), and the architecture registers it with
+`weight_rules=..., use_weight_rules=True`:
+
+```python
+def weight_rules(huggingface_config) -> Sequence[WeightRule]:
+    return (WeightRenaming(r"^model\.", "language_model."),)
+```
+
+The [weight adapters guide](https://max.modular.com/develop/weight-adapters)
+documents the full pattern. Keep an adapter function for what a renaming
+rule cannot express: weight splits, transposes and dtype casts.
+
 Tied embeddings need explicit handling: conditionally create `lm_head`, and
 multiply by `embed_tokens.weight.T` in `forward()` when
 `tie_word_embeddings` is set. Keep one copy of the shared weight in the
@@ -175,9 +198,13 @@ state dict.
 
 ### 8. Move the KV cache unflatten into `forward()`
 
-The KV cache parameter types stay in `max.nn.legacy`. The values type has a V3
-home in `max.nn.common_layers.kv_cache`. Use the methods on
-`kv_params` plus `PagedCacheValues.from_upstream()`:
+The KV cache parameter types are shared by both APIs: `KVCacheParams`,
+`KVCacheParamInterface`, and `MultiKVCacheParams` come from `max.nn.kv_cache`.
+The values type has a V3 home in `max.nn.common_layers.kv_cache`. A
+registered root module takes one `DecoderInputs` and reads the KV inputs
+from `inputs.kv` (`kimik2_5_modulev3/layers/language_model.py` shows the
+form). A pipeline model donor's root module receives them flattened as
+trailing `*variadic_args`:
 
 ```python
 def forward(self, tokens: Tensor, ..., *variadic_args: Tensor):
@@ -186,11 +213,12 @@ def forward(self, tokens: Tensor, ..., *variadic_args: Tensor):
     kv = PagedCacheValues.from_upstream(symbolic_inputs, tokens.mapping)
 ```
 
-You need the `._graph_value` extraction: `variadic_args` arrive as
-`Tensor` objects while the unflatten methods expect raw graph values. For
-sliding plus global attention, declare `MultiKVCacheParams` and use
-`unflatten_basic_kv_tree()`, wrapping each tree with its own
-`PagedCacheValues.from_upstream()`.
+Both forms unflatten with the `kv_params` methods and wrap the result with
+`PagedCacheValues.from_upstream()`. The `._graph_value` extraction belongs
+to the flattened form: `variadic_args` arrive as `Tensor` objects while the
+unflatten methods expect raw graph values. For sliding plus global
+attention, declare `MultiKVCacheParams` and use `unflatten_basic_kv_tree()`,
+wrapping each tree with its own `PagedCacheValues.from_upstream()`.
 
 ### 9. Port sharding when the V2 model is sharded
 

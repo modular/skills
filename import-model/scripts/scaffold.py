@@ -161,8 +161,7 @@ def serve_task_flag(donor: Donor) -> str:
     """The ``--task`` flag ``max serve`` needs for a port of ``donor``.
 
     ``max serve`` picks text generation for an architecture name that more
-    than one task registers, such as ``Qwen3ForCausalLM``, so a port for
-    another task has to name its own.
+    than one task registers, so a port for another task has to name its own.
     """
     task = donor.keywords.get("task")
     expr = task.expr if task is not None else None

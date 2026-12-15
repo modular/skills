@@ -38,11 +38,12 @@ output is wrong. This skill runs an existing model; it doesn't author one.
 
 ## References
 
-| File                                                           | Read when                                                                                                  |
-|----------------------------------------------------------------|------------------------------------------------------------------------------------------------------------|
-| [references/custom-arch.md](references/custom-arch.md)         | Serving a custom architecture: the `arch.py`-to-flags mapping, encoding and device, and serve-time gotchas |
-| [references/flags.md](references/flags.md)                     | Choosing any serve flag beyond `--model`, `--devices`, `--quantization-encoding`, and `--max-length`       |
-| [references/troubleshooting.md](references/troubleshooting.md) | A `max serve` startup failure or a cryptic error                                                           |
+| File                                                             | Read when                                                                                                  |
+|------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------|
+| [references/custom-arch.md](references/custom-arch.md)           | Serving a custom architecture: the `arch.py`-to-flags mapping, encoding and device, and serve-time gotchas |
+| [references/flags.md](references/flags.md)                       | Choosing any serve flag beyond `--model`, `--devices`, `--quantization-encoding`, and `--max-length`       |
+| [references/troubleshooting.md](references/troubleshooting.md)   | A `max serve` startup failure or a cryptic error                                                           |
+| [references/engine-selection.md](references/engine-selection.md) | Which engine answered the serve, or a feature that needs `--legacy`                                        |
 
 Read the reference for what you're doing, not all of them upfront.
 
@@ -189,7 +190,9 @@ almost every custom-arch serve failure:
    (a bf16 checkpoint needs `bfloat16`, a GPTQ checkpoint needs `gptq`, etc.).
 3. `weight_adapters` has an entry for the checkpoint's weight format
    (`WeightsFormat.safetensors` for `.safetensors`, `WeightsFormat.gguf` for
-   `.gguf`).
+   `.gguf`), or the package registers `weight_rules` with
+   `use_weight_rules=True` for a safetensors checkpoint that only needs key
+   renames.
 
 If the model *isn't* already a working custom-arch package (the graph, weight
 adapters, and config aren't implemented yet), that's a **bring-up** task, not a
@@ -270,6 +273,12 @@ The server prints this line when it's ready:
 ```output
 Server ready on http://0.0.0.0:8000 (Press CTRL+C to quit)
 ```
+
+One more startup line is worth reading before you trust the server: the
+`Engine:` line names the engine that answered, the server, and why. A config
+the new engine can't serve falls back to the Python engine without failing,
+so a green server alone doesn't say which engine you're on. See
+[references/engine-selection.md](references/engine-selection.md).
 
 Large models compile on first launch. A quiet gap with
 `Still compiling model (Ns elapsed)` heartbeats is normal, not a hang: the

@@ -19,9 +19,9 @@ If it tracks **attention shape, MoE routing, or RoPE wiring**, debug the port
 ## The control test
 
 1. **Pick a small native arch** in the same family:
-   - Dense decoder: `Qwen/Qwen3-1.7B`
-   - MoE: `Qwen/Qwen3-30B-A3B`
-   - MLA: `deepseek-ai/DeepSeek-V2-Lite`
+   - Dense decoder: `deepseek-ai/DeepSeek-R1-Distill-Llama-8B`
+   - MoE: `openai/gpt-oss-20b`
+   - MLA: `deepseek-ai/DeepSeek-V2-Lite-Chat`
 2. **Serve with the same flags** as your port: `--devices`,
    `--max-batch-size`, `--max-length`, `--enable-echo`,
    `--quantization-encoding`, etc.
@@ -41,13 +41,13 @@ was reasonable. But 5-shot and 10-shot were near random (~0.25–0.31 on
 Port-side suspects: wrong NoPE `freqs_cis`, sliding-window bug,
 router wiring. Tweaking those moved scores slightly but didn't fix the drop.
 
-Control: `Qwen/Qwen3-1.7B` with the **same** `--enable-echo` and
+Control: a native dense decoder with the **same** `--enable-echo` and
 `--max-batch-size`:
 
-| Task                      | Your port | Qwen3-1.7B (native) |
-|---------------------------|-----------|---------------------|
-| HellaSwag 0-shot acc_norm | 0.76      | 0.49                |
-| HellaSwag 5-shot acc_norm | 0.31      | **0.27**            |
+| Task                      | Your port | Native control |
+|---------------------------|-----------|----------------|
+| HellaSwag 0-shot acc_norm | 0.76      | 0.49           |
+| HellaSwag 5-shot acc_norm | 0.31      | **0.27**       |
 
 The native model showed the same 0-shot → 5-shot drop. Diagnosis: the bug
 was in few-shot loglikelihood through `--enable-echo` /
@@ -69,15 +69,15 @@ block wiring. Use [divergences.md](divergences.md) and layer taps for those.
 
 ## Known-good controls
 
-| Your port's class              | Control                        |
-|--------------------------------|--------------------------------|
-| Dense decoder, RoPE, RMSNorm   | `Qwen/Qwen3-1.7B`              |
-| Sliding window                 | `mistralai/Mistral-7B-v0.3`    |
-| MoE, top-k routing             | `Qwen/Qwen3-30B-A3B`           |
-| MLA + MoE                      | `deepseek-ai/DeepSeek-V2-Lite` |
-| Multimodal wrapper (text-only) | `google/gemma-4-12B-it`        |
+| Your port's class              | Control                                    |
+|--------------------------------|--------------------------------------------|
+| Dense decoder, RoPE, RMSNorm   | `deepseek-ai/DeepSeek-R1-Distill-Llama-8B` |
+| Sliding window                 | `mistralai/Mistral-Nemo-Instruct-2407`     |
+| MoE, top-k routing             | `openai/gpt-oss-20b`                       |
+| MLA + MoE                      | `deepseek-ai/DeepSeek-V2-Lite-Chat`        |
+| Multimodal wrapper (text-only) | `google/gemma-4-12B-it`                    |
 
-Default to `Qwen3-1.7B` when unsure. It has the fastest cold compile.
+Default to the dense decoder control when unsure.
 
 ## Escalate after the control fails
 

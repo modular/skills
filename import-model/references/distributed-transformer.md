@@ -26,7 +26,7 @@ The table applies the rule to a GPU with ~180 GB of HBM:
 | Llama-3-8B BF16               | ~16 GB       | 1           | Single-GPU dense                  |
 | Llama-3-70B BF16              | ~140 GB      | 2–4         | Multi-GPU TP                      |
 | Mixtral-8x7B BF16             | ~95 GB       | 1–2         | Single-GPU MoE (or small TP)      |
-| Qwen3-30B-A3B BF16            | ~62 GB       | 1           | Single-GPU MoE (or TP for speed)  |
+| Small MoE (~30B total) BF16   | ~62 GB       | 1           | Single-GPU MoE (or TP for speed)  |
 | Large MoE (~200B total) BF16  | ~400+ GB     | 4–8         | Multi-GPU MoE (DP+EP recommended) |
 | DeepSeek-V3 BF16              | ~1.3 TB      | 8–16        | Multi-GPU MoE + MLA               |
 

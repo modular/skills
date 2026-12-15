@@ -35,7 +35,7 @@ Map the `config.json` findings to a starting arch:
 | `DeepseekV3ForCausalLM`, MLA + MoE across GPUs  | `deepseekV3_modulev3`                                                 |
 | Hybrid attention and Mamba layers               | `nemotron_h_modulev3`                                                 |
 | Vision-language (image + text)                  | `gemma4_modulev3`, `idefics3_modulev3`, `kimik2_5_modulev3`           |
-| `*ForMaskedLM` / sentence-embedding encoder     | `mpnet_modulev3`, `qwen3_embedding`                                   |
+| `*ForMaskedLM` / sentence-embedding encoder     | a `--donors` entry with the embedding task                            |
 
 `gemma4_modulev3` puts QK-norm per head (Qwen3's layout), fused into the
 RoPE and KV-store kernel. `olmo3` puts it across the full projection width.
@@ -67,15 +67,17 @@ match. Pick one of these paths:
 ## Read the chosen arch
 
 Once you've picked, read its source in your installed MAX package. Start from
-`max/pipelines/architectures/<chosen_slug>/arch.py`. A registered donor
-names its root module there, in `modules={GraphRole.DECODER: <Module>}`
-(`gemma4_modulev3/modules.py`). Otherwise, `pipeline_model=` names the
-pipeline model in `model.py`, whose `_instantiate_module()` names the root
-module (`olmo3/olmo3.py`). Read the file that defines the root module next.
+`max/pipelines/architectures/<chosen_slug>/arch.py`. A registered donor names
+its modules there by role: `olmo3` sets `modules={GraphRole.DECODER: Olmo3}`,
+and a multimodal donor registers additional roles (for example,
+`gemma4_modulev3` adds `GraphRole.VISION`). Otherwise, `pipeline_model` names
+the pipeline model in
+`model.py`, whose `_instantiate_module()` names the root module. Read the file
+that defines the root module next.
 
 What you're looking for:
 
-- How the donor is served. A registered donor has no pipeline model: the
+- How the donor is served. A registered donor declares no pipeline model: the
   framework constructs its root module as `Module(config)` and calls its
   `forward(inputs: DecoderInputs)`. Any other donor has a pipeline model
   class in `model.py` that subclasses `ModuleV3PipelineModelWithKVCache`

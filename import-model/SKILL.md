@@ -10,16 +10,16 @@ description: >
   coherent-then-diverges), load debug-model for the divergence hunt.
 compatibility: Requires pixi env with MAX installed, network access to Hugging Face Hub, and a GPU for serving/verification.
 metadata:
-  argument-hint: "[Hugging Face model ID, for example 'Qwen/Qwen3-8B']"
+  argument-hint: "[Hugging Face model ID, for example 'deepseek-ai/DeepSeek-R1-Distill-Llama-8B']"
 ---
 
 # Import a model into MAX
 
 **Input:** a Hugging Face model ID (`$ARGUMENTS`).
 
-Copy [references/template.md](references/template.md) to track this port as
-you work through the phases. Its file references are paths from this skill's
-root, so they still resolve after you copy it elsewhere.
+Optionally copy [references/template.md](references/template.md) to track
+this port through the phases. Its file references are paths from this
+skill's root, so they still resolve after you copy it elsewhere.
 
 Porting a model to MAX means writing a ModuleV3 model that performs the same
 computation as the model's `modeling_<type>.py` in Hugging Face
@@ -38,7 +38,9 @@ if this skill was installed alone). Prefer a registered ModuleV3 donor when its
 task and required features are supported. Document the compatibility gap when
 retaining a custom pipeline. The runtime's encoder and vision support is broader
 than this skill's decoder scaffolding; do not infer generator support from the
-runtime table. Draft/speculator registration has not been added.
+runtime table. Draft registration exists: a speculative draft registers as
+its own architecture, and the registration reference covers the draft
+contract and its pairing limits.
 
 The workflow phases are **decide and plan**, **implement**, and **verify**.
 Phase 1 is reading and planning. Phase 2 is the port: implement every divergent
@@ -63,9 +65,15 @@ the shell PATH:
 ```bash
 cd <path-to-skill>
 pixi install
-pixi run python scripts/inspect_hf.py <HF_MODEL_ID>
-# Or: pixi run test-scripts   # smoke-test all scripts (no GPU)
+pixi run python scripts/import_model.py inspect <HF_MODEL_ID>
+# Or: pixi run test-scripts   # the skill's own tests, offline, no GPU
 ```
+
+`test-scripts` runs the offline script tests against the installed MAX.
+Tests that download checkpoints from Hugging Face Hub are skipped by default;
+run `pixi run test-scripts-hub` to include them. Tests that inspect the
+monorepo's `architectures/` tree run when this skill is inside a Modular
+repo checkout and are skipped in a standalone copy.
 
 The default environment installs on Linux (x86-64 and ARM64) and on macOS
 with Apple silicon, and needs no CUDA. Its PyTorch runs the HF reference
@@ -73,17 +81,17 @@ model on CPU, or on an Apple silicon GPU. On an NVIDIA host, `pixi run -e
 cuda …` runs the same commands with CUDA PyTorch, so the HF reference runs
 on the GPU too.
 
-Helper scripts live in this skill's `scripts/` directory (copy or vendor
-them into your repo). All helpers are also reachable through a unified
-dispatcher with the same argument names and exit codes:
+Run helper commands through `scripts/import_model.py` (each subcommand also
+runs standalone as its corresponding file in `scripts/`):
 
 ```bash
 pixi run python scripts/import_model.py inspect <HF_MODEL_ID>
 pixi run python scripts/import_model.py list-archs --donors
-pixi run python scripts/import_model.py scaffold <HF_MODEL_ID> --start-from olmo3 --output-dir ./
 pixi run python scripts/import_model.py list-archs --match LlamaForCausalLM
 pixi run python scripts/import_model.py check-walls <HF_MODEL_ID>
 pixi run python scripts/import_model.py list-keys <HF_MODEL_ID> --summary
+pixi run python scripts/import_model.py scaffold <HF_MODEL_ID> --start-from olmo3 --output-dir ./
+pixi run python scripts/import_model.py check-port <HF_MODEL_ID> --port-dir <port_dir>
 pixi run python scripts/import_model.py gates <HF_MODEL_ID> --port-dir <port_dir>
 pixi run python scripts/import_model.py compare <HF_MODEL_ID> --port 8000
 ```
@@ -92,7 +100,8 @@ Port layout:
 
 - **`<port_dir>`**: slug folder containing `arch.py` and `ARCHITECTURES` in
   `__init__.py` (usually `<output_dir>/<slug>`, with no trailing slash). Pass
-  this path to both `--custom-architectures` and `run_oss_gates.py --port-dir`.
+  this path to `--custom-architectures`, `check-port --port-dir`, and
+  `gates --port-dir`.
 
 MAX resolves `--custom-architectures <port_dir>` by adding `dirname(<port_dir>)`
 to `sys.path` and importing `basename(<port_dir>)` as the module. Passing the
@@ -111,7 +120,7 @@ See
 > **Guard: is the architecture already registered in MAX?**
 > Before writing any code, check whether MAX already registers the architecture
 > class in your model's `config.json::architectures[0]`. If
-> `pixi run python scripts/list_native_archs.py --match <Class>` returns a
+> `pixi run python scripts/import_model.py list-archs --match <Class>` returns a
 > slug, run `pixi run max serve --model-path <HF_MODEL_ID>` and stop. No port is
 > needed. Full procedure:
 > [native-arch-check.md](references/native-arch-check.md).
@@ -129,20 +138,20 @@ Or use the helper, which fetches raw `config.json` from the Hub, runs the
 native-arch check, and prints every key mapped to the MAX API:
 
 ```bash
-pixi run python scripts/inspect_hf.py <HF_MODEL_ID>
+pixi run python scripts/import_model.py inspect <HF_MODEL_ID>
 ```
 
 Then list safetensors metadata (keys, shapes, and dtypes, with no weight
 download):
 
 ```bash
-pixi run python scripts/list_checkpoint_keys.py <HF_MODEL_ID> --summary
+pixi run python scripts/import_model.py list-keys <HF_MODEL_ID> --summary
 ```
 
 The summary counts tensors and dtypes. Run it again without `--summary` to
 list the key names before you write the weight adapter.
 
-Each row of the `inspect_hf.py` table maps one `config.json` key to
+Each row of the `inspect` table maps one `config.json` key to
 `pipeline_config.model.huggingface_config` (or to `SupportedArchitecture` in
 `arch.py` for `architectures` and `torch_dtype`). Once you've picked a donor,
 rerun it with `--start-from <donor_slug>`: it marks each key the donor's
@@ -154,7 +163,7 @@ deltas: [read-config-json.md](references/read-config-json.md).
 Scan for hard blockers before you commit to a port:
 
 ```bash
-pixi run python scripts/check_walls.py <HF_MODEL_ID>
+pixi run python scripts/import_model.py check-walls <HF_MODEL_ID>
 ```
 
 Exit 0 → continue. Exit 1 → review
@@ -215,14 +224,23 @@ List the ModuleV3 architectures your installed MAX ships (don't hard-code a
 slug list):
 
 ```bash
-pixi run python scripts/list_native_archs.py --donors
+pixi run python scripts/import_model.py list-archs --donors
 ```
 
-The third column is the donor's style. A `registered` donor registers its
-decoder module by role in `arch.py`
-(`modules={GraphRole.DECODER: <Module>}`) and has no pipeline model of its
-own. A `pipeline_model` donor has a ModuleV3 pipeline model in `model.py`.
-Both work as donors, and the scaffold gives your port the donor's style.
+The third column shows the donor's registration style (the scaffold matches
+it in your port):
+
+- `registered`: declares `modules={GraphRole.DECODER: ...}` in `arch.py`
+  instead of `pipeline_model`, so MAX builds the pipeline from the module
+  registration (for example `olmo3`, or multimodal `gemma4_modulev3` which
+  also registers `GraphRole.VISION`). Some registered donors still keep a
+  `model.py` (`llama3_modulev3`), but `arch.py` controls which serving path
+  runs.
+- `pipeline_model`: declares a ModuleV3 `pipeline_model` class in `model.py`.
+
+`list-archs --donors` filters to ModuleV3 architectures only. When MAX ships
+both a legacy and a ModuleV3 version of an architecture, pick the `_modulev3`
+package.
 
 Heuristic HF-signal → donor slug hints are in
 [map-to-max.md](references/map-to-max.md). Quick version:
@@ -244,9 +262,8 @@ Open the chosen arch's directory and read its root module file and its
 `layers/`. For a registered donor, the root module is the class `arch.py`
 registers for `GraphRole.DECODER` (`gemma4_modulev3/modules.py`). For a
 pipeline model donor, it's the module that `model.py` instantiates in
-`_instantiate_module()` (for example `olmo3/olmo3.py`). You're
-answering one question: which modules change and which stay the same in your
-port?
+`_instantiate_module()`. You're answering one question: which modules change
+and which stay the same in your port?
 
 Now read the corresponding Hugging Face modeling file:
 
@@ -276,10 +293,8 @@ Llama-ish" delta list.
 
 ### Scaffold the file layout
 
-`scaffold.py` only writes a skeleton. It doesn't implement your model.
-
 ```bash
-pixi run python scripts/scaffold.py <HF_MODEL_ID> --start-from <donor_slug> --output-dir <output_dir>
+pixi run python scripts/import_model.py scaffold <HF_MODEL_ID> --start-from <donor_slug> --output-dir <output_dir>
 ```
 
 This reads `architectures[0]` from the Hub `config.json` for
@@ -289,24 +304,24 @@ style:
 
 - **Registered donor** (`gemma4_modulev3`): `arch.py` registers the port's
   root module with `modules={GraphRole.DECODER: <Short>}` and
-  `config=<Short>Config`. The framework builds the pipeline model: it
-  constructs the module as `<Short>(config)` on a `("tp",)` mesh over the
+  `config=<Short>Config`. A multimodal donor's port keeps the donor's entries
+  for the other roles (`GraphRole.VISION: <DonorVision>`), so the roles its
+  decoder consumes stay registered. The framework builds the pipeline model:
+  it constructs the module as `<Short>(config)` on a `("tp",)` mesh over the
   serving devices, and calls its `forward(inputs: DecoderInputs) ->
-  DecoderOutputs` (`max.pipelines.lib.role_contracts`). There is no
-  `model.py`.
+  DecoderOutputs` (`max.pipelines.lib.role_contracts`). The scaffold writes no
+  `model.py`, though the donor may ship one (`gemma4_modulev3` does): read it
+  and carry over what your port needs.
 - **Pipeline model donor**: `model.py` subclasses the donor's pipeline model,
   and its `_instantiate_module()` builds the port's root module.
 
 The package the scaffold writes imports the architecture you chose. A shipped
-model directory imports its own files and the shared MAX libraries (`max.nn`,
-`max.graph`, `max.pipelines.lib`, `max.pipelines.kv_cache`, `max.serve`), and
-no other model. Copy each module the skeleton imports into the package and
-point the imports at the copies before you change model code; a symbol several
-models need belongs in the shared libraries. The package's `BUILD.bazel` names
-the architecture directories its files import, which is where a surviving edge
-shows.
-
- The slug defaults to the repo name,
+model directory imports its own files and the shared MAX libraries, such as
+`max.nn` and `max.graph`. Copy each module the skeleton imports into the
+package and point the imports at the copies before you change model code; a
+symbol several models need belongs in the shared libraries. The package's
+`BUILD.bazel` names the architecture directories its files import, which is
+where a surviving edge shows. The slug defaults to the repo name,
 size suffix included (`ernie_4_5_0_3b_pt`). Pass `--slug` to name the
 package after the architecture family. The generated classes are
 `<Short>Model` and `<Short>Config` (`Ernie4_5Model`), which can share names
@@ -335,29 +350,21 @@ by side.
 - `<slug>.py`: **donor module** (must be edited to match HF during
   implementation)
 
-After scaffold, `<slug>.py` still computes the donor's math. Don't serve
-until the module is implemented.
-
 The scaffold formats the port with `ruff format` and rewrites the donor's
 `huggingface_config.rope_theta` reads to `get_rope_theta(huggingface_config)`,
 which reads the value under both Transformers 4 and Transformers 5. A port
 scaffolded with an earlier version of this skill can still read
-`huggingface_config.rope_theta` in `model.py` and fail
-`check_port.py` with `AttributeError: ... has no attribute 'rope_theta'`.
-Re-scaffold it, or make the same edit by hand and import `get_rope_theta`
-from `max.pipelines.lib.pipeline_variants.utils`.
+`huggingface_config.rope_theta` in `model.py` and fail `check-port` with
+`AttributeError: ... has no attribute 'rope_theta'`. Re-scaffold it, or make
+the same edit by hand and import `get_rope_theta` from
+`max.pipelines.lib.pipeline_variants.utils`.
 
-**Donor docstrings and code comments survive any donor code you copy.** The
-default scaffold writes fresh docstrings for its generated files. `--full-copy`
-mode keeps the donor's text, and so does any donor file you copy or
-subclass-and-edit by hand. Class renames don't touch text that records
-*what the file claims to do*. Those files open with docstrings that describe the
-donor, and they claim behaviors (single-GPU support, QK-norm, post-attention
-norm, and so on) your port may not have. Rewriting those docstrings is a
-required implementation step. See
+**Donor docstrings and code comments survive any donor code you copy.**
+`--full-copy` mode and hand-copied donor files keep the donor's docstrings and
+comments even after class renames, which can leave false claims about
+supported modes or layers. Rewrite them to describe your port; see
 [rewrite-donor-docstrings.md](references/rewrite-donor-docstrings.md) for the
-docstring pattern every module docstring should follow. It also has the
-audit checklist you must run before you declare the implementation done.
+module docstring pattern.
 
 ### Implement the module
 
@@ -414,75 +421,53 @@ the delta list said they differ.
 
 **The implementation is done when** every item in
 [implement-graph.md](references/implement-graph.md#completion-criteria-required-before-serving)
-is checked, especially these:
+holds:
 
 - Every delta has a corresponding code change.
-- Weights compile without orphan keys.
-- You've run the **scaffold-comment audit** in
-  [rewrite-donor-docstrings.md](references/rewrite-donor-docstrings.md#mandatory-audit-before-declaring-the-implementation-done)
-  and classified each match as OK, Wrong, or Stale.
-
-Run the audit before you declare the implementation done. `max serve` and
-`compare_layers.py` don't read docstrings, so no later step finds the donor
-claims the audit misses.
-
-Quick grep recipe (full classification rules in
-[rewrite-donor-docstrings.md](references/rewrite-donor-docstrings.md)):
-
-```bash
-grep -rniE 'qwen|llama|mistral|cohere|gemma|phi|deepseek|olmo|granite|qwen3|mixtral|single-GPU|single GPU|RMSNorm|QK-norm' <port_dir>/
-```
-
-In a subclass-mode port, most hits are the donor imports and the lineage
-lines the scaffold writes. Those are accurate. Read the docstrings and
-comments among the hits.
-
-Your implementation-complete message must explicitly attest to the audit
-(for example, `"docstrings rewritten to the pattern in
-rewrite-donor-docstrings.md, and rg returns N hits, all legitimate lineage
-references"`). Don't report the implementation complete without that
-statement.
+- Weights bind cleanly without orphan keys.
+- Copied donor docstrings and comments describe your port, not the donor
+  ([rewrite-donor-docstrings.md](references/rewrite-donor-docstrings.md)).
 
 Preflight (Hub config + arch registration, run before first serve):
 
 ```bash
-pixi run python scripts/run_oss_gates.py <HF_MODEL_ID> --port-dir <port_dir>
+pixi run python scripts/import_model.py gates <HF_MODEL_ID> --port-dir <port_dir>
 ```
 
-> **Guard: local smoke gate (mandatory before Phase 3).**
+> **Guard: local smoke gate (before Phase 3).**
 > `max serve` compiles the whole model before it answers a request, so a wrong
-> parameter name or shape costs a full compile to discover. Run the port check
+> parameter name or shape costs a full compile to discover. Run `check-port`
 > first. It imports the port the way `max serve` does, builds the root module
 > under `F.lazy()` without compiling, and lists every parameter the adapted
 > checkpoint doesn't fill, every shape or dtype mismatch, and every tensor no
 > parameter reads:
 >
 > ```bash
-> pixi run python scripts/check_port.py <HF_MODEL_ID> --port-dir <port_dir>
+> pixi run python scripts/import_model.py check-port <HF_MODEL_ID> --port-dir <port_dir>
 > ```
 >
 > It exits 1 when `compile()` would fail. It reads the real checkpoint, so the
-> first run downloads the weights. Format and lint the port before each
-> check, since your edits add code the scaffold didn't format:
+> first run downloads the weights. On a registered-donor port before weight
+> mapping, it reports unmapped parameters as missing;
+> [serve-and-iterate.md](references/serve-and-iterate.md) covers reading that
+> list. Format and lint the port before checking, since your edits add code
+> the scaffold didn't format:
 >
 > ```bash
 > pixi run ruff format <port_dir>
 > pixi run ruff check <port_dir>
 > ```
 >
-> `ruff check` must report no errors. `run_oss_gates.py` covers walls,
-> checkpoint metadata, and `arch.py` name/encoding. It doesn't replace
-> this check. See [serve-and-iterate.md](references/serve-and-iterate.md) for
-> the weights-format preflight.
+> `ruff check` must report no errors. `gates` covers walls, checkpoint
+> metadata, and `arch.py` name/encoding; it doesn't replace `check-port`. See
+> [serve-and-iterate.md](references/serve-and-iterate.md) for the
+> weights-format preflight.
 
 ---
 
 ## Phase 3: Verify
 
 ### Check if it generates coherent text
-
-**Prerequisite:** module implementation complete. Don't serve to "see what
-happens" during implementation. Fix config, adapters, and the module first.
 
 **Sanity-check the HF reference first.** Run HF alone on the model card's
 intended prompt template, before involving MAX. If HF itself produces
@@ -530,13 +515,12 @@ token at index K, high logit cosine with the wrong argmax, or coherent text
 for N tokens that then diverges. When that happens, stop adding scalar
 output taps and load the [`debug-model`](../debug-model/SKILL.md) skill.
 
-That skill handles wrong output from a model that loads and runs. Its
-workflow requires these steps:
-
-1. HF sanity-check on the same prompt + checkpoint
-2. Per-layer HF vs MAX tensor-dump comparators (not `F.print` eyeballing)
-3. Parallel investigation agents with numerical verification before recompile
-4. Serve-vs-pipeline bisect when dumps match but generated text diverges
+That skill covers wrong output from a model that loads and runs: HF
+sanity-checking on the same prompt and checkpoint, per-layer HF vs. MAX
+tensor-dump comparison (instead of `F.print` eyeballing), numerical
+verification of candidate fixes before recompiling (parallelizing independent
+hypotheses when helpful), and serve-vs-pipeline bisection when dumps match but
+generated text diverges.
 
 Use `import-model` for bring-up scaffolding and gates. Use
 `debug-model` for the divergence hunt itself.
@@ -546,7 +530,7 @@ Use `import-model` for bring-up scaffolding and gates. Use
 Before you build dumpers, run a fast sanity check:
 
 ```bash
-pixi run python scripts/compare_layers.py <HF_MODEL_ID> \
+pixi run python scripts/import_model.py compare <HF_MODEL_ID> \
   --port 8000 \
   --prompt "The capital of France is"
 ```
@@ -591,17 +575,7 @@ table: [validation-tiers.md](references/validation-tiers.md).
 ## Common pitfalls
 
 Use [pitfalls.md](references/pitfalls.md) as an index: find your symptom, then
-load the one category file (config, weights, module, or serving), and
-[rewrite-donor-docstrings.md](references/rewrite-donor-docstrings.md) for the
-docstring audit specifically. The most common pitfalls:
-
-- **Serving the scaffold.** Don't serve or verify until the module
-  implements every delta in `<slug>.py`, because the scaffolded module runs
-  the donor's math.
-- **Renames leave donor docstrings intact.** In donor files you copy
-  (`--full-copy` or by hand), class names get renamed, but docstrings and
-  comments still describe the donor. Rewrite them and run the audit grep
-  before declaring the implementation done.
+load the matching category file (config, weights, module, or serving).
 
 ## Tests and CI
 

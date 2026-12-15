@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Official Modular agent skills for MAX and Mojo",
-    "version": "26.5"
+    "version": "26.8"
   },
   "plugins": [
     {

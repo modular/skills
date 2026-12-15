@@ -293,6 +293,7 @@ def render_arch(
     hf_id: str,
     donor_keywords: Mapping[str, DonorKeyword],
     registered: bool = False,
+    roles: tuple[str, ...] = (),
     rules: bool = False,
 ) -> tuple[str, list[str]]:
     """Render arch.py from every keyword the donor's arch.py sets.
@@ -300,7 +301,10 @@ def render_arch(
     ``donor_keywords`` is :attr:`Donor.keywords`. Keywords in
     ``PORT_KEYWORDS`` are skipped. With ``registered``, the port registers
     its root module for the ``DECODER`` role, the way a registered donor
-    does, instead of a pipeline model. With ``rules``, the port loads its
+    does, instead of a pipeline model. ``roles`` is every role the donor
+    registers: more than one means the port carries the donor's ``modules=``
+    so the roles its decoder consumes stay registered. With ``rules``, the
+    port loads its
     checkpoint through the weight rules its own weight_adapters.py returns,
     the way a donor that loads through rules does, instead of a safetensors
     adapter. Returns the file and its warnings.
@@ -313,7 +317,24 @@ def render_arch(
         local = _render_relative_imports(
             [(slug, short), ("model_config", f"{short}Config")]
         )
-        root = f"    modules={{GraphRole.DECODER: {short}}},\n"
+        modules_kw = donor_keywords.get("modules")
+        if len(set(roles)) > 1 and modules_kw is not None:
+            # Keep extra roles (such as VISION) from multimodal donors.
+            if modules_kw.expr is None:
+                keywords.warnings.append(
+                    "the donor's arch.py sets modules, but scaffold.py could "
+                    "not follow the import that defines it. Copy the donor's "
+                    "modules= line into arch.py by hand."
+                )
+                root = (
+                    "    # TODO(port): copy the donor's modules= line here.\n"
+                )
+            else:
+                carried, needed = _carry(modules_kw, slug=slug, short=short)
+                keywords.imports.extend(needed)
+                root = f"    modules={carried},\n"
+        else:
+            root = f"    modules={{GraphRole.DECODER: {short}}},\n"
     else:
         classes = f"{short}Model and {short}Config"
         local = _render_relative_imports(
@@ -363,15 +384,18 @@ def render_registered_config(*, donor: Donor, short: str) -> str:
     config = donor.config.name
     alias = _donor_alias(config, f"{short}Config")
     if donor.config_defines("finalize"):
-        base = (
-            "super().finalize(\n"
+        setup = (
+            "        cfg = super().finalize(\n"
             "            huggingface_config, state_dict, outputs, **kwargs\n"
-            "        )"
+            "        )\n"
+            "        # Some donors mutate self in place and return None.\n"
+            "        if cfg is None:\n"
+            "            cfg = self"
         )
     else:
         # finalize_config() skips a config without finalize, so the port's
         # is the first one.
-        base = "self"
+        setup = "        cfg = self"
     imports = _render_section(
         pairs=[
             ("max.graph.weights", "WeightData"),
@@ -412,7 +436,7 @@ class {short}Config({alias}):
         **kwargs: Any,
     ) -> Self:
         """Completes the donor's config and reads novel HF fields."""
-        cfg = {base}
+{setup}
         # TODO(port): read novel HF config fields into replace(). Examples:
         #   embedding_multiplier=huggingface_config.scale_emb,  # MuP
         # initialize() built kv_params from the donor's construct_kv_params().
@@ -920,6 +944,7 @@ def render_skeleton(
         hf_id=hf_id,
         donor_keywords=donor.keywords,
         registered=donor.registered,
+        roles=donor.module_roles,
         rules=donor.weight_rules is not None,
     )
     adapter, adapter_warnings = render_weight_adapter(

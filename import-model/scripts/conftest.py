@@ -21,8 +21,13 @@ import pytest
 
 def pytest_addoption(parser: pytest.Parser) -> None:
     parser.addoption(
+        "--hub",
+        action="store_true",
+        help="Run the tests that download checkpoints from the Hub",
+    )
+    parser.addoption(
         "--hf-id",
-        default="Qwen/Qwen3-1.7B",
+        default="HuggingFaceTB/SmolLM2-135M",
         help="Hub model the smoke tests inspect and scaffold",
     )
     parser.addoption(
@@ -45,6 +50,20 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line(
-        "markers",
-        "smoke: runs a script as a subprocess; needs MAX and the Hub",
+        "markers", "smoke: runs a script as a subprocess; needs MAX"
     )
+    config.addinivalue_line(
+        "markers", "hub: downloads a checkpoint from the Hub; off by default"
+    )
+
+
+def pytest_collection_modifyitems(
+    config: pytest.Config, items: list[pytest.Item]
+) -> None:
+    """Skip ``@pytest.mark.hub`` tests unless ``--hub`` is passed."""
+    if config.getoption("--hub"):
+        return
+    skip = pytest.mark.skip(reason="downloads a checkpoint; pass --hub")
+    for item in items:
+        if "hub" in item.keywords:
+            item.add_marker(skip)

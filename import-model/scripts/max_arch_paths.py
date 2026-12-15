@@ -32,9 +32,11 @@ ARCH_PACKAGE = "max.pipelines.architectures"
 # prefix: ``ModuleV3PipelineModelWithKVCache``,
 # ``ModuleV3MultiGraphPipelineModelWithKVCache``.
 _MODULEV3_BASE_PREFIX = "ModuleV3"
-# ModuleV3 models without a KV cache subclass ``PipelineModel`` directly and
-# build their module in this method.
+# A pipeline-model ModuleV3 architecture builds its root module in this
+# method.
 _MODULEV3_BUILD_METHOD = "_instantiate_module"
+_MODULE_CLASS_NAME = "Module"
+_LEGACY_MODULE_PREFIX = "max.nn.legacy"
 # Bound on base-class hops across architecture packages. Real chains are
 # two or three deep (phi3_modulev3 -> llama3_modulev3 -> lib base).
 _MAX_CLASS_DEPTH = 8
@@ -59,9 +61,8 @@ def list_native_arch_mapping(root: Path | None = None) -> dict[str, list[str]]:
     """Return ``{HF architectures[0] class name: [directory slug, ...]}``.
 
     Reads every name each ``arch.py`` registers (see
-    :func:`registered_names`). One name can have several slugs: ``qwen3`` and
-    ``qwen3_embedding`` both register ``Qwen3ForCausalLM``, for text
-    generation and embeddings. Slugs are sorted. ``root`` defaults to the
+    :func:`registered_names`). One name can have several slugs, one per
+    directory that registers it. Slugs are sorted. ``root`` defaults to the
     installed MAX's architectures directory.
     """
     root = root or architectures_root()
@@ -323,6 +324,22 @@ def parse_arch_py(arch_dir: Path) -> ParsedModule | None:
     return parse_arch_module(
         arch_dir.parent, f"{ARCH_PACKAGE}.{arch_dir.name}.arch"
     )
+
+
+def is_modulev3_module_lineage(
+    lineage: Iterable[tuple[ParsedModule, ast.ClassDef]],
+) -> bool:
+    """Whether a role-registered module's lineage reaches ModuleV3 ``Module``.
+
+    Legacy ``max.nn.legacy`` modules share the class name ``Module``.
+    """
+    for parsed, node in lineage:
+        for base in node.bases:
+            imported = parsed.imports.get(base_name(base) or "")
+            if imported is None or imported.name != _MODULE_CLASS_NAME:
+                continue
+            return not imported.module.startswith(_LEGACY_MODULE_PREFIX)
+    return False
 
 
 def is_modulev3_lineage(

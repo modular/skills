@@ -15,13 +15,12 @@
 Use before scaffolding: if the model's config.json::architectures[0] appears
 here, MAX already supports it and you can run `pixi run max serve` directly.
 Each row is ``arch name<TAB>slug``. A name that several architecture
-directories register (``Qwen3ForCausalLM`` in ``qwen3`` and
-``qwen3_embedding``) gets one row per directory.
+directories register gets one row per directory.
 
 ``--donors`` lists the ModuleV3 architectures that ``scaffold.py --start-from``
 accepts, one ``slug<TAB>arch name<TAB>style`` row each. The style is
 ``registered`` for a donor that registers its modules by role, whose port
-registers a ``DECODER`` module and has no pipeline model, and
+registers a ``DECODER`` module and declares no pipeline model, and
 ``pipeline_model`` for a donor whose port subclasses its pipeline model.
 
 Usage:

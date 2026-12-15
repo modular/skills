@@ -24,7 +24,7 @@ After model math is proven on teacher-forced prefill:
 4. **Serve / harness bug**: HTTP session or token recovery. Symptom:
    teacher-forced and **pipeline incremental both pass**, but `max serve` or
    your verification check fails at the same index. Run the serve-vs-pipeline
-   bisect in Step 6 of [SKILL.md](../SKILL.md).
+   bisect in Step 7 of [SKILL.md](../SKILL.md).
 
 ## Example: four bugs in one port
 

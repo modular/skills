@@ -9,17 +9,23 @@ description: >
   multi-GPU conversion, or after a MAX upgrade. Triggers on "parity failure", "silent
   corruption", "logits match but tokens diverge", "top-1 mismatch", "greedy
   divergence", and "model serves but generates garbage". Not for crashes on load
-  or pre-serve scaffolding (use import-model). Mandates reference-vs-MAX
-  tensor-dump comparators first, numerical verification of fixes before
-  recompiling, and a serve-vs-pipeline bisect when dumps match but text diverges.
+  or pre-serve scaffolding (use import-model). Mandates an eager pdb
+  step-through first, then reference-vs-MAX tensor-dump comparators when the
+  step-through doesn't localize the bug, numerical verification of fixes
+  before recompiling, and a serve-vs-pipeline bisect when dumps match but text
+  diverges.
 compatibility: Requires pixi env with MAX installed, network access to Hugging Face Hub, and a GPU for dumping and serving.
 ---
 
 # Parity/coherence failure protocol
 
 The model runs without errors but output is wrong. Scalar `F.print` taps hide
-directional bugs, and each new tap costs a full recompile. Build a per-layer
-tensor-dump comparator first. Every later check becomes a numpy read from disk.
+directional bugs, and each new tap costs a full recompile. Step through the
+decoder eagerly with pdb first (Step 1): it shows real values interactively,
+and a hypothesis costs seconds instead of a recompile. When the bug survives
+the step-through, or you need per-layer evidence across a full run, build the
+tensor-dump comparator (Step 2). Every later check becomes a numpy read from
+disk.
 
 **Use this skill when** MAX output disagrees with a PyTorch reference you can
 run and hook. The primary case is a custom-architecture port that serves but
@@ -47,7 +53,8 @@ For MAX's built-in runtime debugging options (NaN checks, source tracebacks,
 op logging), see
 [the MAX debugging tools](https://max.modular.com/develop/debugging/).
 `max.nn.legacy.hooks.PrintHook` (covered in comparator-build.md) prints layer
-inputs and outputs for quick triage.
+inputs and outputs for quick triage. It ships in `max.nn.legacy`, which is
+removed in MAX 27.1; the eager step-through in Step 1 replaces it.
 
 ## Protocol
 
@@ -69,7 +76,37 @@ print(tok.decode(out[0]))
 "
 ```
 
-### Step 1: Build the comparator
+### Step 1: Step through the model eagerly
+
+Before you build any harness, stop inside the model with a debugger. In eager
+mode the decoder runs op by op with real values, so `breakpoint()`, `print()`,
+and `Tensor.to_numpy()` all work inside `forward()`.
+
+Eager mode runs one class of model: a text-generation architecture that
+registers a ModuleV3 decoder for `GraphRole.DECODER`. A port built on a
+`pipeline_model` with no role registration, or on `max.nn.legacy`, is
+refused before anything loads. When `--eager` refuses your model, go
+straight to Step 2.
+
+Eager debugging goes through `max generate --eager` or
+`AutoModel(..., eager=True)`; `max serve` refuses `--eager`, so this is an
+offline run, not a serve flag:
+
+```bash
+max generate --model <repo> --custom-architectures <port_dir> --eager \
+  --max-new-tokens 4 --prompt "<the prompt that fails>"
+```
+
+Keep `--max-new-tokens` small: the breakpoint stops on every step. For what
+to expect (a slow first step, slight logit drift, decoder-only eager), see
+the pdb section of the debugging guide:
+<https://max.modular.com/develop/debugging/#step-through-a-model-with-pdb>
+
+If the step-through shows the bug, fix it and re-verify. Move on to the
+comparator when the model is too slow to step through, the divergence sits
+inside the eager rounding, or you need per-layer evidence across a full run.
+
+### Step 2: Build the comparator
 
 Follow [comparator-build.md](references/comparator-build.md). You need three
 artifacts: HF dumper, MAX dumper (`forward()` taps + standalone runner),
@@ -83,7 +120,7 @@ comparator script. Cast dump tensors to FP32 inside the MAX `forward()`.
 > means the dumpers are broken. Fix them before reading anything into a
 > comparison on your port.
 
-### Step 2: Read comparator output, then branch
+### Step 3: Read comparator output, then branch
 
 Follow
 [comparator-output-patterns.md](references/comparator-output-patterns.md). Check
@@ -92,9 +129,9 @@ decode-prefix dumps) before bisecting the model.
 
 Choose the next step from the first comparator run that passes the guard:
 
-- **Some layer diverges** → layer hunt. Continue with Steps 3 to 5.
+- **Some layer diverges** → layer hunt. Continue with Steps 4 to 6.
 - **Every layer matches (cos ≥ 0.99) but generation still diverges** → the
-  model math is likely correct. Skip to Step 6. Don't bisect layers.
+  model math is likely correct. Skip to Step 7. Don't bisect layers.
 - **Pattern matches a false-cliff signature** → fix the dumper, re-dump,
   re-read. Don't debug the model against a broken comparator.
 
@@ -108,32 +145,32 @@ cos_per_dim = [cos(h[:, d], m[:, d]) for d in range(h.shape[1])]
 High `max_diff` where HF spikes and MAX is flat usually means HF formed an
 attention anchor your port didn't.
 
-### Step 3: Dispatch investigation agents
+### Step 4: Dispatch investigation agents
 
 Follow [agent-workflow.md](references/agent-workflow.md). One lead agent
 analyzes dumps and ranks hypotheses with tensor evidence. Helpers run in
 parallel (weight stats, code diff, kernel inspection, sub-tap prep). Don't
 dispatch fix-attempt agents until the lead localizes.
 
-### Step 4: Verify numerically before recompiling
+### Step 5: Verify numerically before recompiling
 
 For each hypothesis: read dump tensors, compute what the fix would produce,
 compare to HF. Match → recompile. No match → next hypothesis.
 
-### Step 5: Apply fix, re-dump, re-compare
+### Step 6: Apply fix, re-dump, re-compare
 
 One compile, one smoke, full comparator pass (cos > 0.99 all layers). If
 verification still fails, see
 [stacked-failures.md](references/stacked-failures.md).
 
-### Step 6: Serve vs pipeline
+### Step 7: Serve vs pipeline
 
 When teacher-forced dumps at decode step K match HF but generated text diverges,
 the model math is likely correct. Bisect before re-bisecting layers:
 
 | Check                           | Pass                       | Fail →                                                 |
 |---------------------------------|----------------------------|--------------------------------------------------------|
-| Teacher-forced dump @ K         | cos ≥ 0.99, argmax matches | Steps 1 to 5 (model bug)                               |
+| Teacher-forced dump @ K         | cos ≥ 0.99, argmax matches | Steps 2 to 6 (model bug)                               |
 | Incremental pipeline decode @ K | token K matches HF         | Decode-state bug (KV, conv cache)                      |
 | Serve vs pipeline @ K           | match                      | Harness bug (tokenizer, chat template, token recovery) |
 

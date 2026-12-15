@@ -94,26 +94,22 @@ Per-flag, and why each matters here:
   ```
 
 - Repo with custom modeling code: add `--trust-remote-code`.
-- Name collision with a built-in architecture: raises
-  `ValueError: Refusing to override existing architecture for 'X'`. This happens
-  when the custom architecture name shadows a built-in (for example a
-  llama-derived architecture registering `LlamaForCausalLM`). Genuinely-custom
-  names don't collide; for a shadowing architecture, profile the built-in
-  directly instead.
+- Name collision with a built-in architecture: the custom architecture
+  overrides the built-in registration and serve logs a warning. Older MAX
+  releases raised `ValueError: Refusing to override existing architecture
+  for 'X'` instead. This happens when the custom architecture name shadows
+  a built-in (for example a llama-derived architecture registering
+  `LlamaForCausalLM`). Genuinely-custom names don't collide; for a
+  shadowing architecture, profile the built-in directly instead.
 
-## `max serve --custom-architectures` for embeddings is broken (current MAX)
+## Serving custom embeddings architectures
 
-Serving a *custom embeddings* architecture via `max serve
---custom-architectures` fails with `Architecture 'X' not found in registry`:
-`serve` auto-detects the pipeline task **before** it imports the custom
-architectures, and the `--task` flag doesn't set `pipeline_config.task` for
-serve. The model worker is also a re-exec'd `bin/max` subprocess, so an
-in-process pre-registration doesn't reach it.
+`max serve` registers `--custom-architectures` packages before it resolves
+the pipeline task. Older MAX releases resolved the task first, so serving a
+custom embeddings architecture failed with `Architecture 'X' not found in
+registry`. If you see that error, your MAX release predates the fix and the
+serving flows in `nsys.md` will not work on it; fall back to the
+`gpu_snapshot.py` utilization check around whatever load you can drive.
 
-Consequence for profiling: **decoder architectures profile fine via
-`max generate`** (it imports custom architectures in time); **you can't serve
-custom encoder/embeddings architectures on current MAX**, so the
-serving flows in `nsys.md` don't apply to them until MAX fixes the ordering.
-Profile decoders with `max generate --profile`; for embeddings, fall back to the
-`gpu_snapshot.py` utilization check around whatever load you can drive, or wait
-for the serve fix.
+Decoders still profile most directly with `max generate --profile`, which
+imports custom architectures before the registry lookup.

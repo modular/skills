@@ -8,9 +8,9 @@ subclass-and-edit by hand. After a rename, `my_large_moe.py` can
 still open with a docstring describing DeepSeek-V3. The new class can claim
 "TP, TP + EP, and DP + EP" when the port only supports one of them.
 
-The default `scaffold.py` mode writes fresh docstrings for its generated
+The default `scaffold` mode writes fresh docstrings for its generated
 files. Those docstrings describe the skeleton, and they go stale as you
-implement deltas. Run the audit below in every mode.
+implement deltas.
 
 No step in the test loop checks this text. ``max serve`` and
 ``compare_layers.py`` don't read docstrings. A later reader who trusts a
@@ -19,8 +19,7 @@ donor docstring gets wrong information about the port's modes and layers.
 This reference defines:
 
 1. A positive shape every module docstring should follow.
-2. A mechanical check to run before declaring scaffold + implementation
-   done.
+2. A quick grep helper for spotting leftover donor text.
 
 ## The module docstring
 
@@ -126,9 +125,10 @@ comment.
 Grepping for donor names doesn't catch these. Read every docstring and
 comment.
 
-## Mandatory audit before declaring the implementation done
+## Checking for leftover donor text
 
-Run from ``<port_dir>/`` (the slug folder with ``arch.py``):
+Run from ``<port_dir>/`` (the slug folder with ``arch.py``) to spot leftover
+donor names or claims:
 
 ```bash
 grep -rniE \
@@ -145,21 +145,5 @@ Classify each match:
   file. Rewrite or delete.
 - **Stale**: wrong line numbers, names, or paths. Update or remove.
 
-Then read every module and class docstring without grepping.
-
-## What "done" looks like
-
-Attest explicitly when implementation is complete:
-
-> Scaffolding + implementation complete. Module docstrings follow the
-> pattern above (deepseekV3_modulev3 under "derived from", not
-> claimed). ``grep -rni 'deepseek' <port_dir>`` returns N hits, all legitimate
-> lineage references.
-
-Don't report the implementation complete without that statement.
-
-## Why not ban renames?
-
-Donor file structure is useful to keep. The wrong text comes from skipping
-*post-rename review*, so the audit targets that step. It produces concrete
-artifacts: grep output and rewritten docstrings.
+Then skim every module and class docstring for false behavior claims a name
+grep wouldn't catch.

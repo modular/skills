@@ -8,9 +8,9 @@ platforms = ["linux-64", "linux-aarch64", "osx-arm64"]
 
 [dependencies]
 # Use slim `max` instead of the `modular` metapackage. `modular` pulls in
-# `max-pipelines`, which pins conda `transformers` to a single minor release
-# (`>=5.12.0,<5.13.0` on the 26.7 nightly). A new architecture can need a
-# later one. The `max-pipelines` runtime deps are listed below so `max serve`
+# `max-pipelines`, which resolves `transformers` itself. This file pins the
+# same range (see the `transformers` entry below), so the environment owns
+# the choice. The `max-pipelines` runtime deps are listed below so `max serve`
 # runs without it.
 max = ">=26.3.0,<27"
 python = ">=3.12,<3.15"
@@ -22,18 +22,26 @@ safetensors = ">=0.4"
 # MPS. The `cuda` environment below swaps in the CUDA build.
 pytorch = ">=2.4"
 pydantic = ">=2.13.4,<3"
+# Tracks the range `max-pipelines` declares (`pixi search max-pipelines`
+# lists it): `max serve` and the architecture registry are built against
+# that release. A checkpoint that needs a newer `transformers` raises the
+# ceiling here first. Floor 5.5.0 covers CVE-2026-1839/4372/5241
+# (`trust_remote_code=True`).
+transformers = ">=5.12.0,<5.13.0"
 
 # Script tests (`pixi run test-scripts`). ruff lints the generated ports.
 pytest = ">=8"
 ruff = "*"
 
 # Runtime deps that `max-pipelines` would normally provide. Listed manually so
-# `transformers` can come from PyPI without max-pipelines fighting the upper
-# bound. Each keeps the bounds `max-pipelines` declares (`pixi search
-# max-pipelines` lists them): `max serve` imports APIs that later releases
-# remove, such as `sse_starlette.sse.unpatch_uvicorn_signal_handler`.
+# the environment carries `transformers` at MAX's own range without
+# `max-pipelines` resolving it. Each keeps the bounds `max-pipelines` declares
+# (`pixi search max-pipelines` lists them): `max serve` imports APIs that later
+# releases remove, such as
+# `sse_starlette.sse.unpatch_uvicorn_signal_handler`.
 av = ">=14.0.0"
 click = "*"
+cyclopts = "*"
 exceptiongroup = "*"
 gguf = ">=0.17.1"
 grpcio = ">=1.67.0"
@@ -72,12 +80,7 @@ sse-starlette = ">=2.1.2,<2.2"
 starlette = ">=0.47.2"
 
 [pypi-dependencies]
-# Floor is 5.5.0, not 4.45: this skill loads checkpoints with
-# `trust_remote_code=True`, and versions below 5.5.0 are exposed to
-# CVE-2026-1839, CVE-2026-4372, and CVE-2026-5241 (RCE via `torch.load`,
-# a malicious `config.json`, and a `trust_remote_code` bypass).
-transformers = ">=5.5.0,<6"
-# The HF reference loads with `device_map="auto"`, which needs `accelerate`.
+# `accelerate`: the HF reference loads with `device_map="auto"`.
 accelerate = ">=0.30"
 
 [feature.cuda]
@@ -93,6 +96,8 @@ cuda = ["cuda"]
 
 [tasks]
 test-scripts = { cwd = "scripts", cmd = "pytest test_scripts.py" }
+test-scripts-hub = { cwd = "scripts", cmd = "pytest test_scripts.py --hub" }
+check-imports = { cwd = "scripts", cmd = "python check_skill_imports.py" }
 inspect = { cwd = "scripts", cmd = "python inspect_hf.py" }
 list-keys = { cwd = "scripts", cmd = "python list_checkpoint_keys.py" }
 list-archs = { cwd = "scripts", cmd = "python list_native_archs.py" }

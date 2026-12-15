@@ -36,8 +36,8 @@ the architecture:
 
 | Field              | Example            | Use in this guard                                                                                |
 |--------------------|--------------------|--------------------------------------------------------------------------------------------------|
-| `architectures[0]` | `Qwen3ForCausalLM` | MAX registers this class. Pass it to `--match`.                                                  |
-| `model_type`       | `qwen3`            | Locates `modeling_<type>.py` in Transformers when comparing to a donor. Not used for this check. |
+| `architectures[0]` | `LlamaForCausalLM` | MAX registers this class. Pass it to `--match`.                                                  |
+| `model_type`       | `llama`            | Locates `modeling_<type>.py` in Transformers when comparing to a donor. Not used for this check. |
 
 MAX maintains a registry mapping each Hugging Face class name to an internal
 slug (for example `LlamaForCausalLM` → `llama3`). If your model's
@@ -93,29 +93,28 @@ pixi run python scripts/check_walls.py <HF_MODEL_ID>
 
 ## Worked example
 
-`Qwen/Qwen3-8B` has this in `config.json`:
+`deepseek-ai/DeepSeek-R1-Distill-Llama-8B` has this in `config.json`:
 
 ```json
-"architectures": ["Qwen3ForCausalLM"],
-"model_type": "qwen3"
+"architectures": ["LlamaForCausalLM"],
+"model_type": "llama"
 ```
 
 Check:
 
 ```bash
-pixi run python scripts/list_native_archs.py --match Qwen3ForCausalLM
-# Qwen3ForCausalLM    qwen3
-# Qwen3ForCausalLM    qwen3_embedding
+pixi run python scripts/list_native_archs.py --match LlamaForCausalLM
+# LlamaForCausalLM    llama3
 ```
 
-Each row is one registered architecture directory. Qwen3 has two, one for
-text generation and one for embeddings, and MAX picks the one that matches
-the task you serve.
+Each row is one architecture directory that registers that class name. When
+multiple directories register the same class (for example, text generation and
+embeddings), MAX picks the one whose task matches what you serve.
 
 Registered → done:
 
 ```bash
-pixi run max serve --model-path Qwen/Qwen3-8B
+pixi run max serve --model-path deepseek-ai/DeepSeek-R1-Distill-Llama-8B
 ```
 
 For a model whose class isn't in the registry, such as

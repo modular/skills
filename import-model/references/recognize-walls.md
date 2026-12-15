@@ -33,7 +33,7 @@ and NVFP4 only, and raises ``ValueError`` for any other format. The table
 covers the graph-API path (``max.nn.legacy.moe.MoEQuantized``), where an
 unsupported scheme fails a ``block_size`` assertion at first serve.
 
-| HF format (compressed-tensors / native)  | Weight scaling                              | Activation scaling                       | MAX 26.4 `MoEQuantized`?                                                         |
+| HF format (compressed-tensors / native)  | Weight scaling                              | Activation scaling                       | Supported by `MoEQuantized`?                                                     |
 |------------------------------------------|---------------------------------------------|------------------------------------------|----------------------------------------------------------------------------------|
 | **Block-scaled FP8** (DeepSeek-V3 style) | ``block_size=(128, 128)``                   | Block-scaled per input                   | ✅ Supported via the non-FP4 branch (asserts ``(128, 128)``)                     |
 | **NVFP4** (``nvfp4-pack-quantized``)     | ``group_size=16`` block                     | Block, with per-projection global scales | ✅ Supported via ``is_fp4`` branch                                               |
@@ -90,8 +90,8 @@ model-specific. The BF16 release of the same model won't have biases.
 
 ALiBi (Attention with Linear Biases, used in BLOOM, MPT, and some older
 models) adds a per-head linear bias to attention scores and uses no RoPE.
-MAX 26.x removed the `CAUSAL_ALIBI_MASK` variant. The public surface has no
-first-class ALiBi path through `flash_attention_ragged`.
+The `CAUSAL_ALIBI_MASK` variant no longer exists, and the public surface
+has no first-class ALiBi path through `flash_attention_ragged`.
 
 Signal: `config.json::position_embedding_type == "alibi"`, or the
 attention `forward` reads `self.alibi_bias` and adds it to scores.

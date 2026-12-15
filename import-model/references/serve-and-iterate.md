@@ -46,7 +46,10 @@ For an embedding port, add `--task embeddings_generation`. The report lists:
 
 The script exits 1 when a parameter is missing or mismatched. Unconsumed
 tensors don't fail it, because a port can drop tensors on purpose (an MTP
-head, KV-cache scales). Explain each one. See
+head, KV-cache scales). Explain each one. Before you add `weight_rules` or a
+weight adapter for a registered-donor port, `check-port` reports unmapped
+parameters as missing (with zero shape mismatches); use that list to see which
+checkpoint keys still need mapping. See
 [rename-weights.md](rename-weights.md) and
 [state-dict-audit.md](state-dict-audit.md).
 
@@ -116,8 +119,8 @@ Use the model card's template for the prompt. The `model` field must match
 
 Use the same `--custom-architectures <port_dir>`, plus
 `--task embeddings_generation`. Without it, `max serve` picks text
-generation for an architecture name that more than one task registers
-(`Qwen3ForCausalLM` is both), and the model fails to load. `scaffold.py`
+generation for an architecture name that more than one task registers,
+and the model fails to load. `scaffold.py`
 prints the serve command with the flag. The endpoint is `/v1/embeddings`,
 and it takes `input`:
 
@@ -140,8 +143,13 @@ curl -s http://localhost:8000/v1/embeddings \
 ## Iterate on fixes
 
 Each fix costs a serve and its compile: make one fix per serve, and stop the
-server between runs with `pkill -f "max serve"`. When logits diverge or output
-is garbage, stop iterating on scalar taps and load
+server between runs with `pkill -f "max serve"`. Read the `Engine:` startup
+line after every restart: a fix that changes what the package registers
+(weight rules, roles) can move the serve between the Python engine and the
+new engine, and an output change right after that is the engine switch, not
+your fix. See
+[engine-selection.md](../../serve-model/references/engine-selection.md).
+When logits diverge or output is garbage, stop iterating on scalar taps and load
 [`debug-model`](../../debug-model/SKILL.md). Use
 [layer-by-layer-debugging.md](layer-by-layer-debugging.md) for the quick
 `compare_layers.py` probe only.

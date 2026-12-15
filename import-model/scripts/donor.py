@@ -50,6 +50,7 @@ try:
         class_lineage,
         free_names,
         is_modulev3_lineage,
+        is_modulev3_module_lineage,
         parse_arch_module,
         parse_arch_py,
         resolve_class,
@@ -69,6 +70,7 @@ except ImportError:
         class_lineage,
         free_names,
         is_modulev3_lineage,
+        is_modulev3_module_lineage,
         parse_arch_module,
         parse_arch_py,
         resolve_class,
@@ -169,6 +171,25 @@ def _registered_decoder(call: ast.Call) -> ast.Name | None:
     return None
 
 
+def _registered_roles(call: ast.Call) -> tuple[str, ...]:
+    """Every role ``call`` registers, in source order, upper case.
+
+    Reads the keys of ``modules={...}``. A key can be the enum member
+    (``GraphRole.VISION``) or its string value (``"vision"``), since
+    ``GraphRole`` is a ``str`` enum.
+    """
+    value = call_keyword(call, "modules")
+    if not isinstance(value, ast.Dict):
+        return ()
+    roles = []
+    for key in value.keys:
+        if isinstance(key, ast.Attribute):
+            roles.append(key.attr.upper())
+        elif isinstance(key, ast.Constant) and isinstance(key.value, str):
+            roles.append(key.value.upper())
+    return tuple(roles)
+
+
 def _method(node: ast.ClassDef, name: str) -> ast.FunctionDef | None:
     """The method ``name`` defined in the body of ``node``, if any."""
     for stmt in node.body:
@@ -221,11 +242,16 @@ class Donor:
     def registered(self) -> bool:
         """Whether the donor registers its modules by role.
 
-        A registered donor has no pipeline model: the framework builds one
-        from ``modules=`` and ``config=``, and constructs the decoder as
+        A registered donor declares no pipeline model: the framework builds
+        one from ``modules=`` and ``config=``, and constructs the decoder as
         ``decoder_cls(config)``.
         """
         return self.decoder is not None
+
+    @cached_property
+    def module_roles(self) -> tuple[str, ...]:
+        """Roles registered in ``modules={...}``, in source order."""
+        return _registered_roles(self.call)
 
     def _fail(self, detail: str) -> DonorError:
         return DonorError(
@@ -557,7 +583,9 @@ def _resolve_donor(donor_dir: Path) -> Donor | None:
         decoder = _registered_decoder(call)
         if decoder is not None:
             found = resolve_class(root, arch, decoder.id)
-            if found is not None:
+            if found is not None and is_modulev3_module_lineage(
+                class_lineage(root, *found)
+            ):
                 return Donor(
                     donor_dir.name, root, arch, call, name, decoder=found
                 )

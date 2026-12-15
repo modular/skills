@@ -195,7 +195,7 @@ The KV cache splits across packages: `PagedCacheValues` comes from
 `KVCacheParamInterface`, and `MultiKVCacheParams` stay in
 `max.nn.kv_cache`. `max.nn.legacy` also exports a `PagedCacheValues` of its
 own, the same name resolving to the V2 input type, which lacks
-`from_upstream()`. The `max.experimental` path carries the V3 type.
+`from_upstream()`.
 
 ### Double-check these imports
 
