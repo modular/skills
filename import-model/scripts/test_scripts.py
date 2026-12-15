@@ -182,7 +182,7 @@ def test_architectures_root_namespace(
         ("llama3", False),
         ("mpnet", False),
         ("gemma4", False),
-        ("deepseekV3", False),
+        ("deepseekV3_2", False),
     ],
 )
 def test_modulev3_detection(slug: str, expected: bool) -> None:
