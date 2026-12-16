@@ -102,10 +102,9 @@ in the port's `from_donor()`.
 
 **Adjacent-pair models** can also be served with `interleaved=False` if
 the weight adapter pre-permutes Q/K weights into split-half order before
-load. For a related Q/K weight permutation, see `_build_partial_rope_perm`
-in `step3p5/weight_adapters.py`. That's the right move when the model
-has *partial* adjacent-pair RoPE (some channels rotated, others not) and you
-want to reuse the `Llama3RotaryEmbedding` codepath.
+load. That's the right move when the model has *partial* adjacent-pair RoPE
+(some channels rotated, others not) and you want to reuse the
+`Llama3RotaryEmbedding` codepath.
 
 **Symptom A (text generation):** the output degrades with position. In
 milder cases, prefill produces a sensible first token or two, then decode

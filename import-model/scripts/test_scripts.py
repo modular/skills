@@ -184,7 +184,6 @@ def test_architectures_root_namespace(
         # Legacy Module decoder (ModuleV3 version is llama3_modulev3).
         ("llama3", False),
         # Architectures without a ModuleV3 pipeline model.
-        ("mpnet", False),
         ("gemma4", False),
         ("deepseekV3_2", False),
     ],

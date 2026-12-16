@@ -78,7 +78,7 @@ buffer is bfloat16 (or fp8, fp4, etc.). NumPy has no native bfloat16
 dtype. For BF16 weight manipulation in a weight adapter (slicing,
 reshaping, repacking), view the buffer as `uint16`, which has the same
 byte width, transform it in NumPy, then view the result as bfloat16
-again (`step3p5/weight_adapters.py`):
+again:
 
 ```python
 from max.driver import Buffer

@@ -72,7 +72,7 @@ block wiring. Use [divergences.md](divergences.md) and layer taps for those.
 | Your port's class              | Control                                    |
 |--------------------------------|--------------------------------------------|
 | Dense decoder, RoPE, RMSNorm   | `deepseek-ai/DeepSeek-R1-Distill-Llama-8B` |
-| Sliding window                 | `mistralai/Mistral-Nemo-Instruct-2407`     |
+| Sliding window                 | `allenai/Olmo-3-7B-Instruct`               |
 | MoE, top-k routing             | `openai/gpt-oss-20b`                       |
 | MLA + MoE                      | `deepseek-ai/DeepSeek-V2-Lite-Chat`        |
 | Multimodal wrapper (text-only) | `google/gemma-4-12B-it`                    |
