@@ -62,8 +62,9 @@ looks like a bug rather than a server difference:
 
 - `/v1/decisions` returns a 404 without `--legacy`:
   <https://max.modular.com/serve/decisions/>.
-- Image and video inputs and the metrics endpoints are also documented as
-  requiring `--legacy`: <https://max.modular.com/serve/image-to-text/> and
+- Image and video inputs are also documented as requiring `--legacy`:
+  <https://max.modular.com/serve/image-to-text/>. The `/metrics` endpoint is
+  served without `--legacy`, but some metric families currently require it:
   <https://max.modular.com/serve/metrics/>.
 
 ## Artifacts and the cache directory

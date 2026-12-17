@@ -1389,28 +1389,13 @@ def test_scaffold_smoke(hf_id: str, tmp_path: Path) -> None:
     assert "missing (compile raises KeyError): 0" in report
 
 
-@pytest.mark.smoke
-@pytest.mark.hub
-@pytest.mark.xfail(
-    strict=True,
-    reason="check_port reports the donor checkpoint's audio and vision keys"
-    " as unowned for a role-registered port; the scaffold's weight naming"
-    " does not cover them yet",
-)
-def test_scaffold_registered_smoke(
-    tmp_path: Path, request: pytest.FixtureRequest
-) -> None:
-    """A port of a registered donor imports, registers and builds its decoder.
-
-    The port has no pipeline model of its own, so this covers the one MAX
-    builds from ``modules=`` for a custom architecture. The last assertion
-    is the known gap: a role-registered port must own every checkpoint key,
-    and the scaffold's weight naming does not cover the donor's audio and
-    vision keys yet. The strict marker turns the test red the day that
-    lands, so the marker gets removed.
-    """
+@pytest.fixture(scope="module")
+def gemma4_port(
+    tmp_path_factory: pytest.TempPathFactory, request: pytest.FixtureRequest
+) -> tuple[Path, str, subprocess.CompletedProcess[str]]:
     hf_id = request.config.getoption("--gemma4-hf-id")
-    _run(
+    tmp_path = tmp_path_factory.mktemp("gemma4_port")
+    scaffold_out = _run(
         "scaffold.py",
         hf_id,
         "--start-from",
@@ -1421,8 +1406,6 @@ def test_scaffold_registered_smoke(
         "test_port",
     )
     port = tmp_path / "test_port"
-    assert not (port / "model.py").exists()
-    assert "GraphRole.DECODER" in (port / "arch.py").read_text()
     proc = subprocess.run(
         [sys.executable, "check_port.py", hf_id, "--port-dir", str(port)],
         cwd=_SCRIPT_DIR,
@@ -1430,10 +1413,53 @@ def test_scaffold_registered_smoke(
         text=True,
         check=False,
     )
+    return port, scaffold_out, proc
+
+
+@pytest.mark.smoke
+@pytest.mark.hub
+def test_scaffold_registered_smoke(
+    gemma4_port: tuple[Path, str, subprocess.CompletedProcess[str]],
+) -> None:
+    """A port of a registered donor imports, registers and builds its decoder.
+
+    The port has no pipeline model of its own, so this covers the one MAX
+    builds from ``modules=`` for a custom architecture. The check_port exit
+    status and missing-key count are pinned separately until the scaffold's
+    weight naming covers the donor's audio and vision parameters.
+    """
+    port, scaffold_out, proc = gemma4_port
+    assert "Scaffold created" in scaffold_out
+    assert not (port / "model.py").exists()
+    assert "GraphRole.DECODER" in (port / "arch.py").read_text()
     report = proc.stdout + proc.stderr
     assert "import OK: test_port registers" in report
     assert "shape mismatch (compile raises ValueError): 0" in report
+
+
+@pytest.mark.smoke
+@pytest.mark.hub
+@pytest.mark.xfail(
+    strict=True,
+    reason="the scaffold's weight naming does not cover the donor's audio"
+    " and vision parameters, so check_port reports missing keys",
+)
+def test_scaffold_registered_check_port_smoke(
+    gemma4_port: tuple[Path, str, subprocess.CompletedProcess[str]],
+) -> None:
+    """The registered-donor port passes check_port once weight naming is fixed.
+
+    The scaffold, import, registration, and build checks are pinned by
+    ``test_scaffold_registered_smoke``. This test pins the remaining known
+    gap: ``check_port`` reports no missing keys and exits 0 only once the
+    scaffold's weight naming covers the donor's audio and vision parameters.
+    The strict marker turns the test red the day that lands and the marker
+    gets removed.
+    """
+    _, _, proc = gemma4_port
+    report = proc.stdout + proc.stderr
     assert "missing (compile raises KeyError): 0" in report
+    assert proc.returncode == 0
 
 
 def test_check_skill_imports_filters_and_resolves(
@@ -1527,6 +1553,6 @@ def test_check_skill_imports_reports_import_errors(
     assert unresolved == []
     assert checked == 2
     assert import_errors == [
-        "a.py:1: module max.broken failed to import",
-        "b.py:1: module max.okay failed to import",
+        "a.py:1: module max.broken failed to import: broken optional dependency",
+        "b.py:1: module max.okay failed to import: broken optional dependency",
     ]

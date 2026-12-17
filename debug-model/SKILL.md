@@ -10,8 +10,9 @@ description: >
   corruption", "logits match but tokens diverge", "top-1 mismatch", "greedy
   divergence", and "model serves but generates garbage". Not for crashes on load
   or pre-serve scaffolding (use import-model). Mandates an eager pdb
-  step-through first, then reference-vs-MAX tensor-dump comparators when the
-  step-through doesn't localize the bug, numerical verification of fixes
+  step-through first for eager-eligible models, then reference-vs-MAX
+  tensor-dump comparators when the step-through doesn't localize the bug,
+  numerical verification of fixes
   before recompiling, and a serve-vs-pipeline bisect when dumps match but text
   diverges.
 compatibility: Requires pixi env with MAX installed, network access to Hugging Face Hub, and a GPU for dumping and serving.
@@ -21,11 +22,11 @@ compatibility: Requires pixi env with MAX installed, network access to Hugging F
 
 The model runs without errors but output is wrong. Scalar `F.print` taps hide
 directional bugs, and each new tap costs a full recompile. Step through the
-decoder eagerly with pdb first (Step 1): it shows real values interactively,
-and a hypothesis costs seconds instead of a recompile. When the bug survives
-the step-through, or you need per-layer evidence across a full run, build the
-tensor-dump comparator (Step 2). Every later check becomes a numpy read from
-disk.
+decoder eagerly with pdb first, when the model is eager-eligible (Step 1): it
+shows real values interactively, and a hypothesis costs seconds instead of a
+recompile. Otherwise, or when the step-through does not localize the bug,
+build the tensor-dump comparator (Step 2). Every later check becomes a numpy
+read from disk.
 
 **Use this skill when** MAX output disagrees with a PyTorch reference you can
 run and hook. The primary case is a custom-architecture port that serves but
@@ -54,7 +55,8 @@ op logging), see
 [the MAX debugging tools](https://max.modular.com/develop/debugging/).
 `max.nn.legacy.hooks.PrintHook` (covered in comparator-build.md) prints layer
 inputs and outputs for quick triage. It ships in `max.nn.legacy`, which is
-removed in MAX 27.1; the eager step-through in Step 1 replaces it.
+removed in MAX 27.1. For eager-eligible models, the Step 1 step-through
+replaces it; otherwise use the Step 2 comparator.
 
 ## Protocol
 

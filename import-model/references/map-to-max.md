@@ -35,7 +35,12 @@ Map the `config.json` findings to a starting arch:
 | `DeepseekV3ForCausalLM`, MLA + MoE across GPUs  | `deepseekV3_modulev3`                                                 |
 | Hybrid attention and Mamba layers               | `nemotron_h_modulev3`                                                 |
 | Vision-language (image + text)                  | `gemma4_modulev3`, `idefics3_modulev3`, `kimik2_5_modulev3`           |
-| `*ForMaskedLM` / sentence-embedding encoder     | a `--donors` entry with the embedding task                            |
+| `*ForMaskedLM` / sentence-embedding encoder     | none: `--donors` lists decoders and pipeline models only              |
+
+An encoder-only model has no donor to scaffold from. Register its encoder
+role yourself;
+[module-registration.md](../../migrate-max-v2-to-v3/references/module-registration.md)
+covers role registration.
 
 `gemma4_modulev3` puts QK-norm per head (Qwen3's layout), fused into the
 RoPE and KV-store kernel. `olmo3` puts it across the full projection width.

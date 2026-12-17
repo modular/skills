@@ -41,9 +41,10 @@ PY_FENCE = re.compile(
     re.MULTILINE | re.DOTALL,
 )
 
-# Modules that raised on import. Reported as their own category so a
-# broken optional dependency is not misread as a docs error.
-_import_error_modules: set[str] = set()
+# Modules that raised on import, with the exception text. Reported as their
+# own category so a broken optional dependency is not misread as a docs
+# error.
+_import_failures: dict[str, str] = {}
 
 
 def _is_max_module(name: str) -> bool:
@@ -62,8 +63,8 @@ def exists(module: str) -> bool:
         return importlib.util.find_spec(module) is not None
     except (ModuleNotFoundError, ValueError):
         return False
-    except ImportError:
-        _import_error_modules.add(module)
+    except ImportError as exc:
+        _import_failures.setdefault(module, str(exc))
         return False
 
 
@@ -72,12 +73,33 @@ def resolve_name(module: str, name: str) -> bool:
         return True
     try:
         mod = importlib.import_module(module)
-    except ImportError:
-        _import_error_modules.add(module)
+    except ImportError as exc:
+        _import_failures.setdefault(module, str(exc))
         return False
     except Exception:
         return False
     return hasattr(mod, name)
+
+
+def _record(
+    module: str,
+    loc: str,
+    fallback: str,
+    fallbacks: list[str],
+    import_errors: list[str],
+) -> None:
+    """Files an import failure as ``IMPORT-ERROR``, else appends a fallback.
+
+    The fallback is appended to ``fallbacks`` when the module imported
+    without error.
+    """
+    if module in _import_failures:
+        reason = _import_failures[module]
+        import_errors.append(
+            f"{loc} module {module} failed to import: {reason}"
+        )
+    else:
+        fallbacks.append(f"{loc} {fallback}")
 
 
 def _extract_md_import_snippets(text: str) -> list[str]:
@@ -123,23 +145,25 @@ def _check_tree(
             checked += 1
             loc = f"{rel}: fenced" if fenced else f"{rel}:{node.lineno}:"
             if not exists(node.module):
-                if node.module in _import_error_modules:
-                    import_errors.append(
-                        f"{loc} module {node.module} failed to import"
-                    )
-                else:
-                    missing.append(f"{loc} module {node.module}")
+                _record(
+                    node.module,
+                    loc,
+                    f"module {node.module}",
+                    missing,
+                    import_errors,
+                )
                 continue
             for alias in node.names:
                 if alias.name == "*":
                     continue
                 if not resolve_name(node.module, alias.name):
-                    if node.module in _import_error_modules:
-                        import_errors.append(
-                            f"{loc} module {node.module} failed to import"
-                        )
-                    else:
-                        unresolved.append(f"{loc} {node.module}.{alias.name}")
+                    _record(
+                        node.module,
+                        loc,
+                        f"{node.module}.{alias.name}",
+                        unresolved,
+                        import_errors,
+                    )
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 if not _is_max_module(alias.name):
@@ -147,12 +171,13 @@ def _check_tree(
                 checked += 1
                 loc = f"{rel}: fenced" if fenced else f"{rel}:{node.lineno}:"
                 if not exists(alias.name):
-                    if alias.name in _import_error_modules:
-                        import_errors.append(
-                            f"{loc} module {alias.name} failed to import"
-                        )
-                    else:
-                        missing.append(f"{loc} module {alias.name}")
+                    _record(
+                        alias.name,
+                        loc,
+                        f"module {alias.name}",
+                        missing,
+                        import_errors,
+                    )
     return checked
 
 
@@ -160,7 +185,7 @@ def check(root: pathlib.Path) -> tuple[list[str], list[str], list[str], int]:
     missing: list[str] = []
     unresolved: list[str] = []
     import_errors: list[str] = []
-    _import_error_modules.clear()
+    _import_failures.clear()
     checked = 0
 
     for path in sorted(root.rglob("*")):

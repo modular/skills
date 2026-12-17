@@ -25,7 +25,7 @@ framework's `PipelineModel` abstraction.
 | Text generation       | Graph API `DECODER` + `VISION`                                            | Unsupported by the graph-API factory.                     |
 | Text generation       | ModuleV3 `DRAFT` (speculative draft)                                      | Supported; the draft registers as its own architecture.   |
 | Embeddings generation | Graph API `ENCODER`                                                       | Supported; padded or `ragged_batch=True`.                 |
-| Embeddings generation | ModuleV3 `ENCODER`                                                        | Unsupported; retain the custom ModuleV3 encoder pipeline. |
+| Embeddings generation | ModuleV3 `ENCODER`                                                        | Supported; padded or `ragged_batch=True`.                 |
 | Any                   | Standalone `VISION` or other role combinations                            | Unsupported by the registration factories.                |
 | Other tasks           | Any backend                                                               | No generic module registration dispatcher.                |
 
@@ -36,10 +36,11 @@ just to remove its pipeline subclass. Do not add architecture-local compile
 and execute wrappers for a supported contract.
 
 Useful donors are `olmo3/arch.py` for a registered ModuleV3 decoder,
-`kimik2_5_modulev3/arch.py` for registered decoder plus vision, and
-`eagle3_modulev3/arch.py` for a registered speculative draft. Existing custom
-pipelines, including ModuleV3 encoders and some VLMs, do not establish that
-all their integration glue is required for a new architecture.
+`kimik2_5_modulev3/arch.py` for registered decoder plus vision,
+`mpnet_modulev3/arch.py` and `qwen3_embedding/arch.py` for registered
+ModuleV3 encoders, and `eagle3_modulev3/arch.py` for a registered
+speculative draft. Existing custom pipelines, including some VLMs, do not
+establish that all their integration glue is required for a new architecture.
 
 ## Architecture and framework responsibilities
 
@@ -67,9 +68,11 @@ The decoder boundary uses `DecoderInputs` and `DecoderOutputs` from
 - Preserve the KV tree in `inputs.kv`. Do not reconstruct an architecture's
   former variadic serving ABI at this boundary.
 
-Graph-API encoders instead use `EncoderInputs` from
-`max.pipelines.lib.registration_encoder` and return an embeddings
-`TensorValue`. The factory supports padded and ragged layouts, without KV.
+Encoders use `EncoderInputs` from
+`max.pipelines.lib.registration_encoder` and return embeddings: graph-API
+encoders return a `TensorValue` in `__call__`, and ModuleV3 encoders return a
+`Tensor` in `forward`. The factory supports padded and ragged layouts,
+without KV.
 
 The framework provides default batching for standard layouts. A custom
 batch processor remains appropriate for an architecture-specific layout;
@@ -143,7 +146,8 @@ Paths below are relative to `max/python/max/pipelines/lib/` in the MAX source:
   ModuleV3 role validation, vision, DP, LoRA, config finalization and state
   binding.
 - [registration_encoder.py](https://github.com/modular/modular/blob/main/max/python/max/pipelines/lib/registration_encoder.py):
-  graph-API encoder contract and batching layouts.
+  encoder contract, graph-API and ModuleV3 pipeline models, and batching
+  layouts.
 - [role_contracts.py](https://github.com/modular/modular/blob/main/max/python/max/pipelines/lib/role_contracts.py),
   [request_state.py](https://github.com/modular/modular/blob/main/max/python/max/pipelines/lib/request_state.py)
   and
@@ -154,5 +158,7 @@ Paths below are relative to `max/python/max/pipelines/lib/` in the MAX source:
 
 Regression coverage lives in `max/tests/tests/pipelines/lib/`, particularly
 `test_module_registration.py`, `test_registration_graph_api.py`,
-`test_registration_encoder.py` and `test_request_state.py`. Use the installed
-source when its version differs from the repository snapshot.
+`test_registration_encoder.py` and `test_request_state.py`.
+`max/tests/tests/pipelines/test_encoder_registrations.py` covers the
+registered encoders. Use the installed source when its version differs from
+the repository snapshot.
