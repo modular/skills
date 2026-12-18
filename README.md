@@ -63,6 +63,9 @@ Skills that cover writing Mojo and setting up a project:
 - [`/mojo-python-interop`](mojo-python-interop/SKILL.md): Handles Mojo calling
   Python and Python calling Mojo, including building Python extension modules.
   Pairs with `/mojo-syntax`.
+- [`/mojo-optimizations`](mojo-optimizations/SKILL.md): Performance patterns
+  for Mojo hot paths: inlining, pre-allocation, struct layout, `comptime`
+  specialization and SIMD byte scanning. Pairs with `/mojo-syntax`.
 
 ## Model lifecycle
 
