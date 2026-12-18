@@ -35,7 +35,7 @@ Mojo GPU programming has **no CUDA syntax**. No `__global__`, `__device__`,
 | `blockIdx.x * blockDim.x + threadIdx.x` | `global_idx.x` (convenience, returns `Int`)                                          |
 | `__shfl_down_sync(mask, val, d)`        | `warp.shuffle_down(val, d)` / `warp.sum` / `warp.max` / `warp.min` / `warp.reduce`   |
 | `atomicAdd(&ptr, val)`                  | `Atomic.fetch_add(ptr, val)`                                                         |
-| Raw `float*` kernel args                | `MutTileTensor[dtype, LT, MutUntrackedOrigin]` (`Imm` variants for inputs)           |
+| Raw `float*` kernel args                | `MutTileTensor[dtype, LT, MutUnsafeUntrackedOrigin]` (`Imm` variants for inputs)           |
 | `cudaFree(ptr)`                         | Automatic — buffers freed when out of scope                                          |
 
 ## Imports
@@ -71,8 +71,8 @@ The assert unlocks N-D indexing:
 def my_kernel[
     dtype: DType, LT: TensorLayout,
 ](
-    input: ImmTileTensor[dtype, LT, ImmUntrackedOrigin],
-    output: MutTileTensor[dtype, LT, MutUntrackedOrigin],
+    input: ImmTileTensor[dtype, LT, ImmUnsafeUntrackedOrigin],
+    output: MutTileTensor[dtype, LT, MutUnsafeUntrackedOrigin],
     size: Int32,                                  # fixed-width, never Int
 ):
     comptime assert input.flat_rank == 1, "expected 1D tensor"
@@ -90,7 +90,7 @@ def my_kernel[
   conform to trait 'DevicePassable'`. `Int` is fine inside the kernel body.
 - `global_idx.x` returns `Int`, so compare it with `Int(size)`.
 - For simple cases with a single fixed layout, `type_of(layout)` also works:
-  `MutTileTensor[dtype, type_of(layout), MutUntrackedOrigin]`.
+  `MutTileTensor[dtype, type_of(layout), MutUnsafeUntrackedOrigin]`.
 - Follow the [pointer and tensor argument rules](../mojo-syntax/references/idiomatic-mojo.md)
   for kernel entry points and device helpers.
 
@@ -432,9 +432,9 @@ comptime BLOCK = 256
 comptime layout = row_major[N]()
 
 def add_kernel(
-    a: ImmTileTensor[dtype, type_of(layout), ImmUntrackedOrigin],
-    b: ImmTileTensor[dtype, type_of(layout), ImmUntrackedOrigin],
-    c: MutTileTensor[dtype, type_of(layout), MutUntrackedOrigin],
+    a: ImmTileTensor[dtype, type_of(layout), ImmUnsafeUntrackedOrigin],
+    b: ImmTileTensor[dtype, type_of(layout), ImmUnsafeUntrackedOrigin],
+    c: MutTileTensor[dtype, type_of(layout), MutUnsafeUntrackedOrigin],
     size: Int32,
 ):
     var tid = global_idx.x
@@ -489,9 +489,9 @@ comptime c_layout = row_major[M, N]()
 def matmul_kernel[
     ALayout: TensorLayout, BLayout: TensorLayout, CLayout: TensorLayout,
 ](
-    A: ImmTileTensor[dtype, ALayout, ImmUntrackedOrigin],
-    B: ImmTileTensor[dtype, BLayout, ImmUntrackedOrigin],
-    C: MutTileTensor[dtype, CLayout, MutUntrackedOrigin],
+    A: ImmTileTensor[dtype, ALayout, ImmUnsafeUntrackedOrigin],
+    B: ImmTileTensor[dtype, BLayout, ImmUnsafeUntrackedOrigin],
+    C: MutTileTensor[dtype, CLayout, MutUnsafeUntrackedOrigin],
 ):
     comptime assert A.flat_rank == 2 and B.flat_rank == 2 and C.flat_rank == 2
     var tx = thread_idx.x
@@ -558,8 +558,8 @@ comptime TPB = 512          # `comptime for` needs a static bound, so the
                             # block size must be comptime, not `block_dim.x`
 
 def block_reduce(
-    output: MutPointer[Int32, MutUntrackedOrigin],
-    input: ImmPointer[Int32, ImmUntrackedOrigin],
+    output: MutPointer[Int32, MutUnsafeUntrackedOrigin],
+    input: ImmPointer[Int32, ImmUnsafeUntrackedOrigin],
 ):
     var sums = stack_allocation[TPB, Scalar[DType.int32],
         address_space=AddressSpace.shared]()

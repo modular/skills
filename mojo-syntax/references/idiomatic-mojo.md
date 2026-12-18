@@ -43,36 +43,36 @@ var v = ptr.unsafe_load[width=8, alignment=align](off)
 
 ## 2. Pointer and tensor arguments: origin `_`, `Imm` unless written
 
-An argument's origin is `_` unless something forces a concrete one. `_`
-infers the caller's origin, so lifetimes and exclusivity stay checked. Flag
-`MutUntrackedOrigin`, `ImmUntrackedOrigin`, `MutAnyOrigin`, `ImmAnyOrigin`,
-and their `UnsafeAnyOrigin` spellings on a function argument, and any
-`.as_unsafe_any_origin()` added at a call site to satisfy one; fix the
+An argument's origin is `_` unless something forces a concrete one. `_` infers
+the caller's origin, so lifetimes and exclusivity stay checked. Flag
+`MutUnsafeUntrackedOrigin`, `ImmUnsafeUntrackedOrigin`, `MutAnyOrigin`,
+`ImmAnyOrigin`, and their `UnsafeAnyOrigin` spellings on a function argument,
+and any `.as_unsafe_any_origin()` added at a call site to satisfy one; fix the
 signature instead. Inputs that are never written are `Imm`, so the signature
 shows which arguments are outputs. Flag a `MutPointer` or `MutTileTensor`
 argument that the function only reads.
 
 ```mojo
 # WRONG                                        # CORRECT
-src: MutPointer[Float32, MutUntrackedOrigin]   src: ImmPointer[Float32, _]
-dst: MutPointer[Float32, MutUntrackedOrigin]   dst: MutPointer[Float32, _]
+src: MutPointer[Float32, MutUnsafeUntrackedOrigin]   src: ImmPointer[Float32, _]
+dst: MutPointer[Float32, MutUnsafeUntrackedOrigin]   dst: MutPointer[Float32, _]
 src: Pointer[Float32, ImmAnyOrigin]            src: ImmPointer[Float32, _]
 dst: Pointer[Float32, MutAnyOrigin]            dst: MutPointer[Float32, _]
 x: TileTensor[dtype, L, ImmAnyOrigin]          x: ImmTileTensor[dtype, L, _]
 f(p.as_unsafe_any_origin())                    f(p)
 ```
 
-The main exception is a GPU kernel entry point: `enqueue_function` rejects
-a kernel whose origins are `_`, so an entry point takes `MutUntrackedOrigin`
-for outputs and `ImmUntrackedOrigin` for inputs. Helpers the kernel calls
-still take `_`. The Origin system table in the `mojo-syntax` skill lists
-the other exceptions.
+The main exception is a GPU kernel entry point: `enqueue_function` rejects a
+kernel whose origins are `_`, so an entry point takes `MutUnsafeUntrackedOrigin`
+for outputs and `ImmUnsafeUntrackedOrigin` for inputs. Helpers the kernel calls
+still take `_`. The Origin system table in the `mojo-syntax` skill lists the
+other exceptions.
 
 A caller holding mutable data doesn't make the parameter mutable. A
 mutable pointer or tensor converts implicitly to an immutable parameter
 with a generic origin (`ImmPointer[T, _]`, `ImmTileTensor[dtype, L, _]`).
 For a `TileTensor` parameter with a concrete origin such as
-`ImmUntrackedOrigin`, the caller passes `.as_imm()`. Never widen a
+`ImmUnsafeUntrackedOrigin`, the caller passes `.as_imm()`. Never widen a
 read-only parameter to `Mut` to match a caller.
 
 With tracked origins, overlapping mutable accesses are rejected. `_`
