@@ -35,7 +35,7 @@ Mojo GPU programming has **no CUDA syntax**. No `__global__`, `__device__`,
 | `blockIdx.x * blockDim.x + threadIdx.x` | `global_idx.x` (convenience, returns `Int`)                                          |
 | `__shfl_down_sync(mask, val, d)`        | `warp.shuffle_down(val, d)` / `warp.sum` / `warp.max` / `warp.min` / `warp.reduce`   |
 | `atomicAdd(&ptr, val)`                  | `Atomic.fetch_add(ptr, val)`                                                         |
-| Raw `float*` kernel args                | `MutTileTensor[dtype, LT, MutUnsafeUntrackedOrigin]` (`Imm` variants for inputs)           |
+| Raw `float*` kernel args                | `MutTileTensor[dtype, LT, MutUnsafeUntrackedOrigin]` (`Imm` variants for inputs)     |
 | `cudaFree(ptr)`                         | Automatic — buffers freed when out of scope                                          |
 
 ## Imports

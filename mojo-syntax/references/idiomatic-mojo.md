@@ -53,13 +53,13 @@ shows which arguments are outputs. Flag a `MutPointer` or `MutTileTensor`
 argument that the function only reads.
 
 ```mojo
-# WRONG                                        # CORRECT
+# WRONG                                              # CORRECT
 src: MutPointer[Float32, MutUnsafeUntrackedOrigin]   src: ImmPointer[Float32, _]
 dst: MutPointer[Float32, MutUnsafeUntrackedOrigin]   dst: MutPointer[Float32, _]
-src: Pointer[Float32, ImmAnyOrigin]            src: ImmPointer[Float32, _]
-dst: Pointer[Float32, MutAnyOrigin]            dst: MutPointer[Float32, _]
-x: TileTensor[dtype, L, ImmAnyOrigin]          x: ImmTileTensor[dtype, L, _]
-f(p.as_unsafe_any_origin())                    f(p)
+src: Pointer[Float32, ImmAnyOrigin]                  src: ImmPointer[Float32, _]
+dst: Pointer[Float32, MutAnyOrigin]                  dst: MutPointer[Float32, _]
+x: TileTensor[dtype, L, ImmAnyOrigin]                x: ImmTileTensor[dtype, L, _]
+f(p.as_unsafe_any_origin())                          f(p)
 ```
 
 The main exception is a GPU kernel entry point: `enqueue_function` rejects a

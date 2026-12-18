@@ -450,13 +450,13 @@ and keep every value in scope alive. Function arguments take `_` (see Pointer
 and tensor arguments). Where `_` can't be used, name a concrete origin, the
 `Imm` form for data that is only read:
 
-| Case                                              | Origin                                                                          |
-|---------------------------------------------------|---------------------------------------------------------------------------------|
-| GPU kernel passed to `enqueue_function` (no `_`)  | `MutUnsafeUntrackedOrigin` outputs, `ImmUnsafeUntrackedOrigin` inputs; helpers take `_`     |
-| Nested pointer (`_` inside `_` is rejected)       | Inferred param: `def f[o: ImmOrigin](p: ImmPointer[ImmPointer[T, o], _])`       |
-| Struct field borrowing a Mojo value               | An `origin` struct parameter                                                    |
-| Non-owning struct field into heap/device/C memory | `MutUnsafeUntrackedOrigin` / `ImmUnsafeUntrackedOrigin`                                     |
-| A function type an API fixes                      | The API's type exactly, e.g. `def_method`'s `Pointer[Self, MutUnsafeAnyOrigin]` |
+| Case                                              | Origin                                                                                  |
+|---------------------------------------------------|-----------------------------------------------------------------------------------------|
+| GPU kernel passed to `enqueue_function` (no `_`)  | `MutUnsafeUntrackedOrigin` outputs, `ImmUnsafeUntrackedOrigin` inputs; helpers take `_` |
+| Nested pointer (`_` inside `_` is rejected)       | Inferred param: `def f[o: ImmOrigin](p: ImmPointer[ImmPointer[T, o], _])`               |
+| Struct field borrowing a Mojo value               | An `origin` struct parameter                                                            |
+| Non-owning struct field into heap/device/C memory | `MutUnsafeUntrackedOrigin` / `ImmUnsafeUntrackedOrigin`                                 |
+| A function type an API fixes                      | The API's type exactly, e.g. `def_method`'s `Pointer[Self, MutUnsafeAnyOrigin]`         |
 
 Replacing AnyOrigin can expose a latent lifetime bug: wrong results, usually
 no crash. A live any-origin value keeps every value in scope alive, so code
