@@ -724,10 +724,6 @@ if case .some(x) = opt:               # use it only if present
 var n = opt.or_else(0)                # default
 ```
 
-Async is spelled `__async def` and `__await` (bare `async`/`await` still
-parse but warn that async is unstable); support is unfinished and its types
-are private — do not write async Mojo yet.
-
 ## Function types and closures
 
 A closure is a nested `def` or a one-expression `lambda`, with any capture
