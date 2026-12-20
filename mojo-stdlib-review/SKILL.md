@@ -258,6 +258,7 @@ against" column is where the agent must look to confirm or refute the claim.
 | Hand-rolls struct repr with manual `", "` separators | Use `FormatStruct(writer, "Name").params(Named(...)).fields(Named(...), Named(...))` |
 | `write_to` / `write_repr_to` allocates via `repr()` or `String(x)` | Forbidden -- these methods must not allocate |
 | Reimplements byte scan, clamp, etc. | Reuse `_memchr` / `_memchr_impl` / `clamp` / `simd_width_of[DType.bool]()` |
+| Adds a helper or algorithm (new function, new loop, bit tricks) | Grep the module and `std/` for one that already computes the same thing, by what it computes and by its other names (libm/musl names, private `_*_impl`). A re-implementation of an existing helper is an Inconsistency; report the helper to call |
 | Bulk copy/move/destroy in trivial-type code paths | Use `uninit_copy_n`, `uninit_move_n`, `destroy_n` |
 | New fast path on `List` (not `Span`) | Implement on `Span`, then have `List` delegate upward |
 | Two write/repr methods duplicate field-formatting logic | Factor into a helper, or both call the same `FormatStruct` chain |

@@ -85,9 +85,16 @@ benchmarks to confirm measurable improvement.
 
 ## Code design
 
+- **Search before writing.** Before adding a helper or algorithm, grep the
+  module and `std/` for one that already computes the same thing, including
+  private `_*_impl` helpers and their docstrings. Search by what it computes
+  and by the names it goes by elsewhere (`scalbn`/`ldexp`/`scalb`,
+  `memchr`/`find`, `popcount`/`count`, the libm or musl name). Example:
+  `_scalbn_impl` already ported musl's `scalbn`, and a PR fixing `ldexp`
+  re-implemented it instead of calling it.
 - **Reuse existing stdlib primitives.** Use `_memchr`/`_memchr_impl`, `clamp`,
-  etc. rather than reimplementing. If a new algorithm is better, update the
-  existing primitive.
+  `_scalbn_impl`, etc. rather than reimplementing. If a new algorithm is
+  better, update the existing primitive.
 - **Implement fast paths on `Span`**, not `List`. Then delegate upward.
 - **Generalize type constraints.** Use trait conformance (e.g.
   `TrivialRegisterPassable`) rather than hard-coding a single type.
