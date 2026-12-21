@@ -401,7 +401,7 @@ def render_registered_config(*, donor: Donor, short: str) -> str:
             ("max.graph.weights", "WeightData"),
             ("max.pipelines.lib.interfaces.arch_config", "ModelOutputConfig"),
             (donor.config.module, _import_name(config, alias)),
-            ("transformers", "AutoConfig"),
+            ("transformers", "PreTrainedConfig"),
         ]
     )
     return f'''{_GENERATED_HEADER}"""Config for the {short} port.
@@ -430,7 +430,7 @@ class {short}Config({alias}):
 
     def finalize(
         self,
-        huggingface_config: AutoConfig,
+        huggingface_config: PreTrainedConfig,
         state_dict: Mapping[str, WeightData],
         outputs: ModelOutputConfig,
         **kwargs: Any,
@@ -464,7 +464,7 @@ def render_config(*, donor: Donor, short: str) -> str:
     imports = _render_section(
         pairs=[
             (donor.config.module, _import_name(config, alias)),
-            ("transformers", "AutoConfig"),
+            ("transformers", "PreTrainedConfig"),
         ]
     )
     return f'''{_GENERATED_HEADER}"""Config for the {short} port.
@@ -489,7 +489,7 @@ class {short}Config({alias}):
 
     @classmethod
     def from_donor(
-        cls, donor_config: {alias}, huggingface_config: AutoConfig
+        cls, donor_config: {alias}, huggingface_config: PreTrainedConfig
     ) -> {short}Config:
         """Re-types the donor's finished config and reads novel HF fields.
 
@@ -908,10 +908,10 @@ from collections.abc import Sequence
 
 {import_line}
 from max.pipelines.lib import WeightRule
-from transformers import PretrainedConfig
+from transformers import PreTrainedConfig
 
 
-def weight_rules(huggingface_config: PretrainedConfig) -> Sequence[WeightRule]:
+def weight_rules(huggingface_config: PreTrainedConfig) -> Sequence[WeightRule]:
     """Returns the rules that name the checkpoint's weights for the port."""
     # TODO(port): if HF keys diverge from the donor's, add rules after them.
     return (*_donor_rules(huggingface_config),)
