@@ -792,3 +792,17 @@ f(x)  # takes a Span; pass x.unsafe_ptr() where an API needs a pointer
   `_ = list^` after the sync, with a comment that gives the reason.
 - On an `alloc` path, prefer `into_managed()` over `unsafe_leak()` plus a
   rebuilt `Allocation`, and give each `unsafe_` call a `# SAFETY:` comment.
+
+## 17. Keep `std.experimental` out of production code
+
+Any `std.experimental` API can change or be removed in any release, without a
+deprecation cycle. Flag every import from `std.experimental` in code that ships
+or that other code relies on: kernels, libraries, examples, and application
+code. These imports belong only in experiments and prototypes, and in the tests
+and benchmarks of `std.experimental`'s own APIs. If production code needs one of
+these APIs, write it without the API, or wait until the API leaves
+`std.experimental`.
+
+The standard library itself may use `std.experimental` in its implementation.
+There, flag only a public API that exposes it: a public signature, field, trait
+conformance, or re-export that uses anything from `std.experimental`.

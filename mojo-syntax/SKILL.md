@@ -284,6 +284,12 @@ Prelude auto-imports (no import needed): `Int`, `String`, `Bool`, `List`,
 `Hashable`, `rebind`, `print`, `range`, `len`, and more. `alloc`, `Layout`
 and `dealloc` are **not** in the prelude — import them from `std.memory`.
 
+Never import from `std.experimental` in production code or in a library others
+depend on: its APIs can change or be removed in any release. Use it only in
+experiments and prototypes. Only the standard library may use it internally,
+and never in a public API ([idiomatic-mojo.md](references/idiomatic-mojo.md)
+§17).
+
 `rebind[TargetType](value)` reinterprets a value as a different type with the
 same in-memory representation. Useful when compile-time type expressions are
 semantically equal but syntactically distinct (e.g., TileTensor element types
