@@ -218,6 +218,19 @@ def __init__(out self, value: Int):
 The compiler synthesizes copy/move constructors when a struct conforms to
 `Copyable`/`Movable` and all fields support it.
 
+### Struct field defaults
+
+Use a field default when the same parameter-based value belongs in every
+ordinary initializer. A default can refer to struct parameters, but not to
+other fields or initializer arguments. Mojo inserts defaults at the start of
+manually written ordinary `__init__` methods, but not explicit copy or move
+initializers. With `@fieldwise_init`, arguments follow field order. If a
+required field follows a defaulted field, the first defaulted field and all
+subsequent fields are keyword-only; otherwise all are positional-or-keyword.
+
+An unconditional assignment that overwrites a default in the initializer body
+does not retain the redundant materialization: `CheckLifetimes` removes it.
+
 ### Self-qualify struct parameters
 
 Inside a struct body, **always** use `Self.ParamName` — bare parameter names are
