@@ -63,6 +63,14 @@ Skills that cover writing Mojo and setting up a project:
 - [`/mojo-python-interop`](mojo-python-interop/SKILL.md): Handles Mojo calling
   Python and Python calling Mojo, including building Python extension modules.
   Pairs with `/mojo-syntax`.
+- [`/mojo-stdlib-contributing`](mojo-stdlib-contributing/SKILL.md): Patterns
+  and pitfalls for contributing to the Mojo standard library, distilled from
+  reviewer feedback on stdlib PRs. Use it when changing code under
+  `Mojo/stdlib/`.
+- [`/mojo-stdlib-review`](mojo-stdlib-review/SKILL.md): Runs an adversarial
+  review of one or more Mojo stdlib PRs, checking every claim in the diff
+  against the stdlib source. Writes findings to a local file by default, or
+  posts them on the PR in post mode.
 
 ## Model lifecycle
 
