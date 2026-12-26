@@ -656,9 +656,11 @@ auto-imported and need no import statement.
 Byte indexing requires keyword syntax: `s[byte=idx]` (not `s[idx]`). `len(s)` is
 deprecated on `String` — use `s.byte_length()` or `s.count_codepoints()`.
 
-`split`, `removeprefix`, `removesuffix` return `StringSpan` (or
-`List[StringSpan]`) viewing the source — wrap with `String(...)` to
-materialize an owned `String`.
+`removeprefix` and `removesuffix` return a `StringSpan` viewing the source —
+wrap with `String(...)` to materialize an owned `String`. `split` returns an
+iterator of `StringSpan`s: loop over it, or write `List(s.split(","))` to index
+it, take its `len()`, or `join` it. `split_lines()` works the same way;
+`splitlines()` returns a `List`.
 
 ### String indexing (common error)
 
