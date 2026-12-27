@@ -58,7 +58,7 @@ where a `List` will do). Then check it against every section of the
 | `from memory import ...`                         | `from std.memory import ...`                                                     |
 | `from sys import ...`                            | `from std.sys import ...`                                                        |
 | `from os import ...`                             | `from std.os import ...`                                                         |
-| `from pathlib import ...`                        | `from std.pathlib import ...`                                                    |
+| `from pathlib import ...`                        | `from std.path import ...`                                                       |
 | `s[i]`                                           | `s[byte=i]` — returns `StringSpan`; wrap in `String()` if needed                 |
 | `s[0:10]`, `s[:5]`                               | No slice syntax on String — use `s.codepoint_slices()` or Python FFI             |
 | `constrained(cond, msg)`                         | `comptime assert cond, msg`                                                      |
