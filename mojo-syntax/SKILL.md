@@ -659,8 +659,8 @@ deprecated on `String` — use `s.byte_length()` or `s.count_codepoints()`.
 `removeprefix` and `removesuffix` return a `StringSpan` viewing the source —
 wrap with `String(...)` to materialize an owned `String`. `split` returns an
 iterator of `StringSpan`s: loop over it, or write `List(s.split(","))` to index
-it, take its `len()`, or `join` it. `split_lines()` works the same way;
-`splitlines()` returns a `List`.
+it, take its `len()`, or `join` it. `split_lines()` works the same way and
+replaces the deprecated `splitlines()`, which returns a `List`.
 
 ### String indexing (common error)
 
