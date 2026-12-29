@@ -279,7 +279,7 @@ migrations to read:
 - Single-GPU V3: `olmo3/`, `gpt_oss_modulev3/`, `llama3_modulev3/`
 - Sharded V3: `kimik2_5_modulev3/`, `gemma4_modulev3/`, `deepseekV3_modulev3/`
 - Hybrid attention with recurrent state: `nemotron_h_modulev3/`
-- V2 for comparison: `minimax_m2/`
+- V2 for comparison: `gemma4/`
 
 ## When there is no `Tensor` equivalent
 
