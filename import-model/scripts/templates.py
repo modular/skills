@@ -68,7 +68,7 @@ def _render_section(
     first, then the ``from`` imports, each sorted by module. Names from the
     same module merge into one statement. Sorting the whole section matters
     because donor names can live anywhere (for example
-    ``max.pipelines.architectures.deepseekV3_common.batch_processor``), and
+    ``max.pipelines.architectures.deepseekV3_modulev3.batch_processor``), and
     splicing
     one at a fixed position fails I001.
     """
