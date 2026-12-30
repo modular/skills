@@ -209,6 +209,61 @@ var elements = List[Node](capacity=len(tokens))
 1.2-2x win on append-heavy code. `reserve(n)` reserves exactly `n`, so calling
 it with `len + 1` inside a loop reallocates on every append.
 
+**Too much capacity costs too**: `List[State](capacity=64)` with a 2 KB `State`
+is 128 KB, kept as long as its owner. Check `size_of[T]() * capacity`.
+
+## Find and remove heap allocations
+
+Times are noisy, but allocation counts are exact: one run shows if a change
+helped. Count them by call site (Linux) with
+[count_allocs.py](scripts/count_allocs.py). It only counts between
+`alloc_mark(1)` and `alloc_mark(0)` (see its docstring), so fill any caches
+before:
+
+```text
+$ pixi run python3 <skill dir>/scripts/count_allocs.py prog.mojo -I src
+253 allocations, 225945 bytes
+   138     41064 bytes  regex/dfa.mojo:209 < regex/dfa.mojo:722 < ...
+```
+
+Don't print `call_location()` in a copy constructor to find copies: `.copy()`
+goes through the stdlib, so it always gives a line of `copyable.mojo`. It can't
+see the buffers of `List` or `String` either.
+
+| Allocations | Code                                                                 |
+| ----------- | -------------------------------------------------------------------- |
+| 0           | `[a, b]` without annotation (an `Array`), `List[T]()`, `xs^`         |
+| 0           | `String` up to 23 bytes; copying any `String` (shared until written) |
+| 0           | `xs.clear()` and refilling up to its old capacity                    |
+| 1           | `var xs: List[T] = [a, b]`, `xs.copy()`, `String(a, b, c)`           |
+| 2           | `a + b + c` with long strings: one per `+`                           |
+| 8           | 100 appends to an empty `List`                                       |
+
+Usual fixes:
+
+- **Scratch lists created on each call**: keep them in a struct that the caller
+  reuses, and `clear()` them.
+- **Nested lists for a small fixed domain**: replace `List[List[Int]]` groups of
+  bytes with one `Array[Int, 256]` that has the group of each byte.
+- **`List[Bool](length=256, fill=False)`**: use `Array[Bool, 256](fill=False)`.
+- **Copy, then check**: check on the borrowed value and copy only if needed.
+- **The same parse or analysis done twice**: pass the result down.
+
+```mojo
+struct Finder(Copyable):
+    var _stack: List[Int]           # scratch, keeps its capacity between calls
+
+    def __init__(out self):
+        self._stack = []
+
+    def find(mut self, text: StringSpan) -> Int:
+        self._stack.clear()         # not `var stack = List[Int]()`
+        ...
+```
+
+Then measure the time too: fewer allocations don't help if they were not in the
+hot path.
+
 ## Struct layout for cache efficiency
 
 Small, trivially-copyable structs pass in registers and avoid memcpy. Aim to
@@ -236,7 +291,7 @@ struct Token[origin: ImmOrigin](TrivialRegisterPassable):  # register moves
 
 ## Pass views, not owned strings
 
-`String` is heap-allocated; copying or building one from a literal allocates.
+Building a `String` longer than 23 bytes from a view allocates and copies.
 Public APIs that only read text should take a `StringSpan` (view) instead:
 
 ```mojo
