@@ -205,6 +205,10 @@ against" column is where the agent must look to confirm or refute the claim.
 
 #### E. Tests (sources: existing tests, the implementation)
 
+First decide which tests the PR needs, with the table in the "Testing" section of
+`mojo-stdlib-contributing`. Demand the cases below only for code the PR adds or
+rewrites. An optimization that keeps the same logic needs no new tests.
+
 | Claim type | Verify against |
 |---|---|
 | Asserts `hash(a) != hash(b)` for unequal values | Hash contract: only `a == b => hash(a) == hash(b)` is required. Inequality assertions are flaky by definition and forbidden. |
@@ -218,6 +222,8 @@ against" column is where the agent must look to confirm or refute the claim.
 | New public API without negative tests (overflow, wrong arity, wrong arg type) | Demand them |
 | Pack-forwarding / variadic tests cover empty pack | The diff -- length-0 case is often missed |
 | Compile-fail tests for `constrained_*` error messages | Done via `not %mojo ... \| FileCheck` |
+| New test only exercises code the PR doesn't touch | Flag it: it belongs in its own PR. Passing on `main` is not proof: tests at the size thresholds of a rewritten path pass there too, and stay |
+| New test function for a method that already has one | Suggest extending the existing one |
 
 #### F. Iterator design (sources: existing iterators in `std/itertools/`)
 
@@ -330,8 +336,9 @@ self-description. Use Grep + Read.
 
 ### Step 4: Check completeness
 
-- Missing test cases (Unicode, empty, edge widths, abort paths)
-- Checks the PR body says were run by hand but that no committed test covers
+- Missing test cases (Unicode, empty, edge widths, abort paths) for code the PR adds or
+  rewrites
+- Checks the PR body says were run by hand on that code but that no committed test covers
 - Missing changelog entry for a user-facing change (or unwanted entry for NFC)
 - Public API without docstring example
 - New API without GH issue link
