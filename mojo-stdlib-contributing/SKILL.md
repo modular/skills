@@ -137,6 +137,23 @@ def bench_something(mut b: Bencher) raises:
   `repr(x)`.
 - **Commit the checks you ran by hand.** If the PR body says "checked that X
   still works", that check belongs in a test.
+- **Test the code the PR adds or rewrites, not what was already there.**
+  Maintainers ask to remove or split out the rest. What they do themselves:
+
+| Change | Tests in the PR |
+| --- | --- |
+| Bug fix | The failing case, unless CI can't run it (GPU, atomics) |
+| New API | Its own behavior, not that of the types it uses |
+| Optimization, new branches or raw memory | Results at each size threshold |
+| Optimization, same logic made cheaper | None |
+| Rename or refactor | Adapt the existing ones |
+
+  Threshold tests stay even if they pass on `main` (`ef7f0345f7`,
+  `1e6fdeeb35`). "Same logic" is calling an existing primitive, inlining or
+  dropping a copy (`22d921dfa4`, `b6fbb55712`).
+- **Coverage of code the PR doesn't touch goes in its own PR**, including hand
+  checks.
+- **Extend the existing test function** if the method already has one.
 
 ## SIMD / memory safety
 
