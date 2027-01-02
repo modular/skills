@@ -38,6 +38,46 @@ standards), `Mojo/stdlib/REVIEW.md` (what maintainers flag), and
 - **No changelog entries for internal changes.** Only user-facing behavior
   changes belong in the changelog.
 
+## PR title and description
+
+Lengths come from accepted stdlib PRs with no declared AI help on the current
+template, and match Modular's own stdlib commits (median body: 54 words). PRs
+that declare AI help run about 1.5 times longer.
+
+**The contributor owns this text.** `AI_TOOL_POLICY.md` asks contributors to
+write PR descriptions themselves (AI for translation or copy-editing is fine).
+Hand yours over as a draft to rewrite, and include no claim the contributor
+couldn't defend in review.
+
+| Part | Length | Content |
+|---|---|---|
+| Title | About 57 characters, rarely over 77 | `[stdlib] ` + imperative verb + the symbol and the symptom: ``Reject a double sign such as '+-1' in atof``. Not "Fix bug in atof" |
+| `## Commit message` | One paragraph, 45-90 words | Wrong behavior with a concrete input and output, its cause, what the code does now, then any other behavior that changes. It becomes the commit body |
+| `## For reviewers` | 20-50 words, often 1-3 bullets | Only what the diff can't show: that the test fails without the fix, how you checked a formula, a benchmark table, an open question |
+
+Model to copy (#8147, merged unchanged):
+
+```text
+With an empty `old`, `replace` inserted `new` before each codepoint but not
+after the last one, so `"ab".replace("", "-")` returned `-a-b` instead of
+`-a-b-`, and `"".replace("", "-")` returned an empty string instead of `-`.
+`_interleave` now appends `new` once more after the loop, which matches
+Python's `str.replace`.
+```
+
+What maintainers send back:
+
+- **No reason given.** "Why, not just what" is the most common request, even
+  for one-line and no-functional-change PRs (#4460, #4165, #4671).
+- **Text that doesn't match the diff**, such as claiming five operations when
+  two changed (#6247). Reread the description after every push.
+- **A missing `Fixes #N`** (#6172) or an unmentioned side change (#3348).
+
+Leave out of the commit message: headings, bullets, file lists, the title again,
+test descriptions, rejected approaches, and how the change was developed. For
+an optimization, state the gain and **where it gets slower** in the commit
+message, with the full table under "For reviewers".
+
 ## Assertion semantics
 
 The default `ASSERT_MODE` is `"safe"` (from `get_defined_string["ASSERT",
