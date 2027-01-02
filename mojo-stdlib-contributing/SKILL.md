@@ -44,9 +44,8 @@ Lengths come from accepted stdlib PRs with no declared AI help on the current
 template, and match Modular's own stdlib commits (median body: 54 words). PRs
 that declare AI help run about 1.5 times longer.
 
-**The contributor owns this text.** `AI_TOOL_POLICY.md` asks contributors to
-write PR descriptions themselves (AI for translation or copy-editing is fine).
-Hand yours over as a draft to rewrite, and include no claim the contributor
+**The contributor owns this text.** Write it as a draft for them to review and
+edit, label it `Assisted-by: AI` (`AI_TOOL_POLICY.md`), and include no claim they
 couldn't defend in review.
 
 | Part | Length | Content |
